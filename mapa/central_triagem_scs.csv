@@ -1,0 +1,2 @@
+id,Municipio,nome,endereco,bairro,latitude,longitude,precisao,fonte_coordenada,observacao
+1,Central de Triagem de Sao Caetano do Sul,Central de Triagem de Coleta Seletiva (SAESA),"Av. dos Estados, 4.200",Prosperidade,-23.608620,-46.546507,Rua (número não localizado),OpenStreetMap/Nominatim,"Ponto no trecho da Av. dos Estados no bairro Prosperidade; conferir no mapa e ajustar se necessário"

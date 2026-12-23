@@ -1,0 +1,14 @@
+id,Municipio,nome,endereco,bairro,latitude,longitude,precisao,fonte_coordenada,observacao
+1,Ecoponto de Sao Bernardo do Campo,Areião,"Rua do Cruzeiro, s/n",Areião,-23.761272,-46.532212,Rua (sem número),OpenStreetMap/Nominatim,Ponto no trecho da rua (Vila Areião); endereço sem número
+2,Ecoponto de Sao Bernardo do Campo,Bairro dos Casa,"Avenida Capitão Casa, 687",Bairro dos Casa,-23.726525,-46.560107,Ecoponto mapeado,OpenStreetMap/Nominatim,O próprio ecoponto está cadastrado no OSM
+3,Ecoponto de Sao Bernardo do Campo,Batistini,"Rua das Flores, 950",Batistini,-23.755392,-46.580437,Rua (número não localizado),OpenStreetMap/Nominatim,Há outra Rua das Flores no Centro; este ponto é a do Batistini
+4,Ecoponto de Sao Bernardo do Campo,DER,"Rua Ernesto Bezerra, 60",DER,-23.701883,-46.557518,Informada pela autora,Inserida manualmente pela autora,Rua não encontrada no OSM
+5,Ecoponto de Sao Bernardo do Campo,Divinéia,"Rua Mathilde Ferrari Marçon, altura do nº 30",Divinéia,-23.746933,-46.572618,Rua (número não localizado),OpenStreetMap/Nominatim,
+6,Ecoponto de Sao Bernardo do Campo,Jardim Regina,"Rua João de Barro, altura do nº 207",Jardim Regina,-23.726408,-46.535073,Rua (número não localizado) – conferir,OpenStreetMap/Nominatim,"No OSM a rua aparece como ""Joâo de Barros"" (Ferrazópolis); conferir se é a mesma"
+7,Ecoponto de Sao Bernardo do Campo,Montanhão,"Estrada do Montanhão, 152",Montanhão,-23.738756,-46.528349,Rua (número não localizado),OpenStreetMap/Nominatim,Estrada longa; posição pode estar distante do nº 152
+8,Ecoponto de Sao Bernardo do Campo,Parque dos Pássaros,"Rua dos Tangarás, 867",Parque dos Pássaros,-23.710575,-46.583059,Rua (número não localizado),OpenStreetMap/Nominatim,
+9,Ecoponto de Sao Bernardo do Campo,Parque São Bernardo,"Rua Almeida Leme, s/n",Parque São Bernardo,-23.710396,-46.524613,Rua (sem número),OpenStreetMap/Nominatim,Endereço sem número
+10,Ecoponto de Sao Bernardo do Campo,Riacho Grande,"Rua Marcílio Conrado, 600",Riacho Grande,-23.784473,-46.527734,Ecoponto mapeado,OpenStreetMap/Nominatim,O próprio ecoponto está cadastrado no OSM
+11,Ecoponto de Sao Bernardo do Campo,Rudge Ramos,"Rua Guilherme de Almeida, 86",Rudge Ramos,-23.654255,-46.564431,Rua (número não localizado),OpenStreetMap/Nominatim,
+12,Ecoponto de Sao Bernardo do Campo,Taboão,"Rua Pedro Ivo, 110",Taboão,-23.662465,-46.593791,Rua (número não localizado),OpenStreetMap/Nominatim,
+13,Ecoponto de Sao Bernardo do Campo,Três Marias,"Estrada Eiji Kikuti, 1.892",Três Marias,-23.727090,-46.590038,Rua (número não localizado),OpenStreetMap/Nominatim,No OSM: Estrada Particular Eiji Kikuti
