@@ -1,0 +1,17 @@
+﻿"recorte";"indicador";"sinisa";"calculado";"diferenca";"confere"
+"Mauá";"massa_kg_hab_dia";0,94;0,937668648711076;-0,00233135128892437;TRUE
+"Mauá";"coleta_pct";100;100;0;TRUE
+"Mauá";"seletiva_pct";17,45;17,4523731892496;0,00237318924961727;TRUE
+"Mauá";"recuperacao_pct";0,75;0,750434316923083;0,000434316923083267;TRUE
+"Santo André";"massa_kg_hab_dia";0,92;0,918943622023209;-0,00105637797679103;TRUE
+"Santo André";"coleta_pct";100;100;0;TRUE
+"Santo André";"seletiva_pct";100;100;0;TRUE
+"Santo André";"recuperacao_pct";1,05;1,05321433480263;0,003214334802629;TRUE
+"São Bernardo do Campo";"massa_kg_hab_dia";1,24;1,23772233347291;-0,00227766652709427;TRUE
+"São Bernardo do Campo";"coleta_pct";99,98;99,9821534588381;0,00215345883813711;TRUE
+"São Bernardo do Campo";"seletiva_pct";99,98;99,9821534588381;0,00215345883813711;TRUE
+"São Bernardo do Campo";"recuperacao_pct";2,89;2,89138242205719;0,00138242205719052;TRUE
+"São Caetano do Sul";"massa_kg_hab_dia";1,11;1,11404870296834;0,00404870296834003;TRUE
+"São Caetano do Sul";"coleta_pct";97,22;97,2209471904433;0,000947190443270074;TRUE
+"São Caetano do Sul";"seletiva_pct";97,22;97,2209471904433;0,000947190443270074;TRUE
+"São Caetano do Sul";"recuperacao_pct";3,04;3,04396843291996;0,00396843291995497;TRUE

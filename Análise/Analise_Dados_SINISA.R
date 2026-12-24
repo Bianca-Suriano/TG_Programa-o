@@ -1,0 +1,278 @@
+# Análise dos dados do SINISA 2024 (resíduos sólidos)
+# TG: Gerenciamento de Resíduos Sólidos Urbanos: panorama do Brasil e estudo de
+# caso no ABC Paulista
+#
+# O que faz: lê as planilhas do SINISA, corrige um erro de preenchimento, calcula
+# os indicadores do Brasil e dos quatro municípios e salva as tabelas em
+# Análise/resultados/.
+#
+# Como rodar: abra no RStudio e clique em Source. As colunas são chamadas pelo
+# código oficial do SINISA, por exemplo GTR1028 (massa de RSU coletada).
+
+# 1. Pacotes e configuração ----------------------------------------------
+# install.packages(c("readxl", "dplyr", "tidyr"))
+library(readxl)
+library(dplyr)
+library(tidyr)
+
+# Funciona a partir da pasta do projeto ou da pasta Análise
+if (basename(getwd()) == "Análise") setwd("..")
+arquivo_zip <- "Dados/SINISA_RESIDUOS_planilhas_2024.zip"
+if (!file.exists(arquivo_zip)) {
+  stop("Não achei ", arquivo_zip, ". Use setwd() para ir à pasta TG_Programação.")
+}
+pasta_saida <- "Análise/resultados"
+dir.create(pasta_saida, showWarnings = FALSE)
+
+# Código do IBGE dos municípios estudados
+municipios_abc <- c("3547809" = "Santo André",
+                    "3548708" = "São Bernardo do Campo",
+                    "3548807" = "São Caetano do Sul",
+                    "3529401" = "Mauá")
+ordem <- c("Brasil", "ABC (4 municípios)", unname(municipios_abc))
+
+# O SINISA calcula os indicadores diários com 365 dias, embora 2024 seja bissexto
+dias_ano <- 365
+
+
+# 2. Leitura --------------------------------------------------------------
+pasta_temp <- file.path(tempdir(), "sinisa")
+unzip(arquivo_zip, exdir = pasta_temp, junkpaths = TRUE)
+
+# Lê uma aba. Os códigos das variáveis ficam na linha 13 dos formulários e na
+# linha 11 da planilha de indicadores.
+ler_sinisa <- function(arquivo, aba, linha_codigos = 13) {
+  dados <- read_excel(file.path(pasta_temp, arquivo), sheet = aba,
+                      skip = linha_codigos - 1,
+                      col_types = "text", na = c("", "null"),
+                      .name_repair = "minimal")
+  # tira asteriscos e espaços (inclusive o "invisível", \u00a0) dos códigos
+  names(dados) <- gsub("[*[:space:]\u00a0]", "", names(dados))
+  names(dados)[1:3] <- c("respondeu", "Cod_IBGE", "Nom_Mun")
+  dados <- dados[, names(dados) != "" & !duplicated(names(dados))]
+  dados |>
+    filter(grepl("^[0-9]{7}$", Cod_IBGE), respondeu == "Sim")
+}
+
+cobertura <- ler_sinisa("SINISA_RESIDUOS_Informacoes_Formulario_Cobertura_2024.xlsx",
+                        "Cobertura")
+arquivo_manejo <- "SINISA_RESIDUOS_Informacoes_Formulario_Manejo_2024.xlsx"
+manejo <- ler_sinisa(arquivo_manejo, "Manejo_Resíduos_Sólidos_Urbanos")
+rotas  <- ler_sinisa(arquivo_manejo, "Manejo_Coleta_e_Destinação")
+oficial <- ler_sinisa("SINISA_RESIDUOS_Indicadores_2024.xlsx",
+                      "Planilha_Indicadores_municipais", linha_codigos = 11)
+
+
+# 3. Base por município ---------------------------------------------------
+base <- manejo |>
+  transmute(
+    ibge            = Cod_IBGE,
+    municipio       = Nom_Mun,
+    populacao       = as.numeric(DFE0001),
+    massa_domic     = as.numeric(GTR1025),  # t/ano
+    massa_limpeza   = as.numeric(GTR1027),  # t/ano
+    massa_rsu       = as.numeric(GTR1028),  # t/ano: domiciliar + limpeza urbana
+    massa_recuperada = as.numeric(GTR1029), # t/ano: secos e orgânicos
+    cooperativas    = as.numeric(GTR1309),
+    catadores       = as.numeric(GTR1310)   # organizados em cooperativas
+  ) |>
+  left_join(
+    cobertura |>
+      transmute(ibge         = Cod_IBGE,
+                pop_coleta   = as.numeric(GTR0201),  # coleta convencional
+                pop_seletiva = as.numeric(GTR0205)), # coleta seletiva
+    by = "ibge"
+  )
+
+# Correção: São José dos Campos (SP) perdeu a vírgula decimal. As massas somadas
+# pelo SINISA são exatamente 10 vezes as obtidas das rotas do município
+# (3.288.519 t em vez de 328.851,9 t).
+sjc <- base$ibge == "3549904"
+stopifnot(sum(sjc) == 1, base$massa_rsu[sjc] == 3288519)  # avisa se a fonte mudar
+massas <- c("massa_domic", "massa_limpeza", "massa_rsu", "massa_recuperada")
+base[sjc, massas] <- base[sjc, massas] / 10
+
+# Outros municípios com total muito acima da soma das rotas: só listados, sem
+# correção, porque o efeito no total do Brasil é desprezível.
+suspeitos <- rotas |>
+  group_by(ibge = Cod_IBGE) |>
+  summarise(massa_rotas = sum(as.numeric(GTR1008), na.rm = TRUE)) |>
+  inner_join(base, by = "ibge") |>
+  mutate(razao = massa_rsu / massa_rotas) |>
+  filter(massa_rotas > 0, razao > 5) |>
+  select(ibge, municipio, massa_rsu, massa_rotas, razao)
+
+
+# 4. Indicadores ----------------------------------------------------------
+# Brasil = soma dos municípios que responderam, não estimativa para o país.
+# ABC = soma dos quatro municípios. Percentuais são calculados sobre os totais,
+# e não pela média dos percentuais municipais.
+base_abc <- filter(base, ibge %in% names(municipios_abc))
+stopifnot(nrow(base_abc) == 4)
+
+base_recortes <- bind_rows(
+  mutate(base, recorte = "Brasil"),
+  mutate(base_abc, recorte = "ABC (4 municípios)"),
+  mutate(base_abc, recorte = unname(municipios_abc[ibge]))
+) |>
+  mutate(recorte = factor(recorte, levels = ordem))
+
+soma <- function(x) sum(x, na.rm = TRUE)
+
+indicadores <- base_recortes |>
+  group_by(recorte) |>
+  summarise(
+    n_municipios         = n(),
+    populacao            = soma(populacao),
+    massa_rsu_t_ano      = soma(massa_rsu),
+    massa_kg_hab_dia     = massa_rsu_t_ano * 1000 / populacao / dias_ano,
+    coleta_pct           = 100 * soma(pop_coleta) / populacao,
+    seletiva_pct         = 100 * soma(pop_seletiva) / populacao,
+    recuperada_t_ano     = soma(massa_recuperada),
+    recuperacao_pct      = 100 * recuperada_t_ano / massa_rsu_t_ano,
+    cooperativas         = soma(cooperativas),
+    catadores            = soma(catadores),
+    catadores_100mil_hab = 1e5 * catadores / populacao
+  )
+
+
+# 5. Destino da massa coletada -------------------------------------------
+# Primeiro destino declarado em cada rota de coleta. O que vai para transbordo
+# segue depois para outra unidade, que esta aba não informa.
+agrupar_destino <- function(tipo) {
+  case_when(
+    tipo == "Aterro sanitário"                    ~ "Aterro sanitário",
+    tipo == "Aterro controlado"                   ~ "Aterro controlado",
+    tipo == "Lixão ou vazadouro"                  ~ "Lixão ou vazadouro",
+    tipo == "Unidade de Transbordo"               ~ "Transbordo",
+    grepl("^Unidade de triagem|compostagem", tipo) ~ "Triagem e compostagem",
+    is.na(tipo)                                   ~ "Não informado",
+    TRUE                                          ~ "Outros"  # entulho, podas etc.
+  )
+}
+
+rotas_limpas <- rotas |>
+  transmute(ibge    = Cod_IBGE,
+            massa   = as.numeric(GTR1008),
+            destino = agrupar_destino(GTR1011))
+rotas_abc <- filter(rotas_limpas, ibge %in% names(municipios_abc))
+
+destino <- bind_rows(
+  mutate(rotas_limpas, recorte = "Brasil"),
+  mutate(rotas_abc, recorte = "ABC (4 municípios)"),
+  mutate(rotas_abc, recorte = unname(municipios_abc[ibge]))
+) |>
+  mutate(recorte = factor(recorte, levels = ordem)) |>
+  group_by(recorte, destino) |>
+  summarise(massa_t_ano = soma(massa), .groups = "drop_last") |>
+  mutate(pct = 100 * massa_t_ano / sum(massa_t_ano)) |>
+  ungroup() |>
+  filter(massa_t_ano > 0)
+
+# Só disposição final (aterros e lixões): indicador da tela inicial
+disposicao_final <- destino |>
+  filter(destino %in% c("Aterro sanitário", "Aterro controlado",
+                        "Lixão ou vazadouro")) |>
+  group_by(recorte) |>
+  mutate(pct = 100 * massa_t_ano / sum(massa_t_ano)) |>
+  ungroup()
+
+
+# 6. Composição gravimétrica ----------------------------------------------
+# Só Santo André e São Bernardo declararam estudo próprio. São Caetano e Mauá
+# recebem a média dos dois, ponderada pela massa de RSU coletada.
+componentes <- c(GTR1501 = "Alimentos e verdes", GTR1502 = "Vidros",
+                 GTR1503 = "Metais",             GTR1504 = "Plásticos",
+                 GTR1505 = "Papéis",             GTR1506 = "Têxteis",
+                 GTR1507 = "Outros")
+
+declarada <- manejo |>
+  filter(Cod_IBGE %in% c("3547809", "3548708")) |>
+  select(ibge = Cod_IBGE, all_of(names(componentes))) |>
+  pivot_longer(-ibge, names_to = "codigo", values_to = "pct") |>
+  mutate(pct = as.numeric(pct), componente = unname(componentes[codigo])) |>
+  left_join(select(base, ibge, massa_rsu), by = "ibge")
+
+media_ponderada <- declarada |>
+  group_by(componente) |>
+  summarise(pct = weighted.mean(pct, massa_rsu))
+
+composicao <- bind_rows(
+  declarada |>
+    transmute(municipio = unname(municipios_abc[ibge]), componente, pct,
+              origem = "Declarada no SINISA"),
+  crossing(municipio = c("São Caetano do Sul", "Mauá"), media_ponderada) |>
+    mutate(origem = "Estimada pela média ponderada")
+) |>
+  mutate(municipio  = factor(municipio, levels = unname(municipios_abc)),
+         componente = factor(componente, levels = unname(componentes))) |>
+  arrange(municipio, componente)
+
+
+# 7. Conferência ----------------------------------------------------------
+# Compara nossos cálculos com os indicadores publicados pelo próprio SINISA.
+conferencia <- oficial |>
+  filter(Cod_IBGE %in% names(municipios_abc)) |>
+  transmute(recorte = unname(municipios_abc[Cod_IBGE]),
+            massa_kg_hab_dia = as.numeric(IRS1004),
+            coleta_pct       = as.numeric(IRS0001),
+            seletiva_pct     = as.numeric(IRS0005),
+            recuperacao_pct  = as.numeric(IRS3010)) |>
+  pivot_longer(-recorte, names_to = "indicador", values_to = "sinisa") |>
+  left_join(
+    indicadores |>
+      mutate(recorte = as.character(recorte)) |>
+      select(recorte, massa_kg_hab_dia, coleta_pct, seletiva_pct, recuperacao_pct) |>
+      pivot_longer(-recorte, names_to = "indicador", values_to = "calculado"),
+    by = c("recorte", "indicador")
+  ) |>
+  mutate(diferenca = calculado - sinisa,
+         confere   = abs(diferenca) <= 0.01)
+
+soma_composicao <- composicao |>
+  group_by(municipio) |>
+  summarise(total = sum(pct))
+stopifnot(abs(soma_composicao$total - 100) < 0.5)
+
+if (!all(conferencia$confere %in% TRUE)) {
+  warning("Há indicador diferente do publicado pelo SINISA. Veja 'conferencia'.")
+}
+
+
+# 8. Resultados -----------------------------------------------------------
+# CSV com ponto e vírgula e vírgula decimal, que abre direto no Excel em português
+salvar <- function(tabela, nome) {
+  arquivo <- file(file.path(pasta_saida, paste0(nome, ".csv")), "w",
+                  encoding = "UTF-8")
+  on.exit(close(arquivo))
+  cat("\ufeff", file = arquivo)  # faz o Excel reconhecer os acentos
+  write.csv2(tabela, arquivo, row.names = FALSE)
+}
+
+# O final _ABC marca as tabelas que só têm dados dos municípios do ABC. As demais
+# trazem o Brasil e o ABC juntos, para comparação.
+resultados <- list(indicadores = indicadores, destino = destino,
+                   disposicao_final = disposicao_final,
+                   composicao_ABC = composicao, conferencia_ABC = conferencia)
+for (nome in names(resultados)) salvar(resultados[[nome]], nome)
+
+# Os mesmos resultados em um arquivo só, para o app ler com readRDS()
+saveRDS(lapply(resultados, as.data.frame), file.path(pasta_saida, "sinisa.rds"))
+
+mostrar <- function(titulo, tabela) {
+  cat("\n", titulo, "\n", sep = "")
+  print(as.data.frame(tabela), digits = 4)
+}
+mostrar("INDICADORES", indicadores)
+mostrar("DESTINO DA MASSA COLETADA (%)",
+        destino |> select(-massa_t_ano) |>
+          pivot_wider(names_from = recorte, values_from = pct, values_fill = 0))
+mostrar("DISPOSIÇÃO FINAL (%)",
+        disposicao_final |> select(-massa_t_ano) |>
+          pivot_wider(names_from = recorte, values_from = pct, values_fill = 0))
+mostrar("COMPOSIÇÃO GRAVIMÉTRICA (%)",
+        composicao |> select(-origem) |>
+          pivot_wider(names_from = municipio, values_from = pct))
+mostrar("CONFERÊNCIA COM O SINISA", conferencia)
+mostrar("MUNICÍPIOS COM MASSA SUSPEITA (não corrigidos)", suspeitos)
+cat("\nTabelas salvas em ", pasta_saida, "\n", sep = "")

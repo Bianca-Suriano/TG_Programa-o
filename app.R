@@ -166,7 +166,7 @@ tela_apresentacao <- tabPanel(
             potencial teórico de recuperação energética desses municípios."),
           # PREENCHER: autoria, orientação e link do trabalho,
           # com a(href = "https://...", "texto do link")
-          p(class = "rodape", "Trabalho de Graduação em Engenharia Ambiental e Urbana."),
+          p(class = "rodape", "Este material é resultado de Trabalho de Graduação no curso de Engenharia Ambiental e Urbana na Universidade Federal do ABC."),
           p(
             class = "rodape",
             strong("Autoras: "), "Bianca Suriano e Gabriela Cabo Winter",
@@ -175,7 +175,7 @@ tela_apresentacao <- tabPanel(
             br(),
             strong("Coorientador: "), "Prof. Dr. Victor F. Nascimento"
           ),
-          p(class = "rodape", "Texto na íntegra: (link a incluir)")
+          p(class = "rodape", strong("Texto na íntegra: "), "(link a incluir)")
         ),
         div(
           img(class = "foto", src = "imagens/aterro_DGABC.jpg",
