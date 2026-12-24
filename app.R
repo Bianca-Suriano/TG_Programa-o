@@ -167,7 +167,14 @@ tela_apresentacao <- tabPanel(
           # PREENCHER: autoria, orientação e link do trabalho,
           # com a(href = "https://...", "texto do link")
           p(class = "rodape", "Trabalho de Graduação em Engenharia Ambiental e Urbana."),
-          p(class = "rodape", "Autoria e orientação: (a incluir)"),
+          p(
+            class = "rodape",
+            strong("Autoras: "), "Bianca Suriano e Gabriela Cabo Winter",
+            br(),
+            strong("Orientadora: "), "Profa. Dra. Juliana T. de Campos Leite",
+            br(),
+            strong("Coorientador: "), "Prof. Dr. Victor F. Nascimento"
+          ),
           p(class = "rodape", "Texto na íntegra: (link a incluir)")
         ),
         div(
