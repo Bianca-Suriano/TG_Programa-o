@@ -270,6 +270,55 @@ estados_mapa <- cbind(
                              c("regiao", "responderam", "total", "pct")]
 )
 
+# Quadro que aparece ao passar o mouse em um estado: os indicadores dele e, ao
+# lado, os do Brasil
+dica_estado <- function(i) {
+  estado <- estados_mapa[i, ]
+  ind    <- dados_sinisa$indicadores_uf
+  ind    <- ind[ind$uf == estado$abbrev_state, ]
+  brasil_disp <- function(tipo) valor_tipo(regioes_disp, "Brasil", tipo)
+  
+  linha <- function(nome, valor, brasil, casas = 1, unidade = "%") {
+    sprintf("<tr><td>%s</td><td><b>%s%s</b></td><td>%s%s</td></tr>", nome,
+            numero(valor, casas), unidade, numero(brasil, casas), unidade)
+  }
+  HTML(paste0(
+    "<b>", estado$name_state, "</b> (", estado$regiao, ")<br>",
+    numero(estado$responderam), " de ", numero(estado$total), " municípios no SINISA",
+    "<table><tr><th></th><th>", estado$abbrev_state, "</th><th>Brasil</th></tr>",
+    linha("Massa (kg/hab/dia)", ind$massa_kg_hab_dia,
+          valor_ind("Brasil", "massa_kg_hab_dia"), 2, ""),
+    linha("População com coleta", ind$coleta_pct, valor_ind("Brasil", "coleta_pct")),
+    linha("Com coleta seletiva", ind$seletiva_pct, valor_ind("Brasil", "seletiva_pct")),
+    linha("Massa recuperada", ind$recuperacao_pct, valor_ind("Brasil", "recuperacao_pct")),
+    linha("Aterro sanitário", ind$aterro_sanitario_pct, brasil_disp("Aterro sanitário")),
+    linha("Aterro controlado", ind$aterro_controlado_pct, brasil_disp("Aterro controlado")),
+    linha("Lixão", ind$lixao_pct, brasil_disp("Lixão ou vazadouro")),
+    "</table>",
+    if (estado$abbrev_state == "GO") {
+      paste0("<i>Goiânia declara ", numero(dados_sinisa$nota_goiania$goiania_kg, 1),
+             " kg/hab/dia</i>")
+    }
+  ))
+}
+
+# Mantém o quadro inteiro dentro do mapa, mesmo perto das bordas
+ajustar_dica <- "function(el) {
+  function ajustar() {
+    // o último é o atual; o do estado anterior ainda pode estar sumindo
+    var dica = Array.from(el.querySelectorAll('.dica-estado')).pop();
+    if (!dica) return;
+    dica.style.marginTop = dica.style.marginLeft = '0px';
+    var d = dica.getBoundingClientRect(), m = el.getBoundingClientRect(), f = 4;
+    var y = Math.max(m.top + f - d.top, Math.min(0, m.bottom - f - d.bottom));
+    var x = Math.max(m.left + f - d.left, Math.min(0, m.right - f - d.right));
+    dica.style.marginTop = y + 'px';
+    dica.style.marginLeft = x + 'px';
+  }
+  // espera o leaflet posicionar o quadro antes de ajustar
+  this.on('mousemove tooltipopen', function() { requestAnimationFrame(ajustar); });
+}"
+
 # Posição dos nomes das regiões no mapa
 rotulos_mapa <- data.frame(
   regiao = c("Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste"),
@@ -309,10 +358,19 @@ estilo_gestao <- tags$style(HTML("
                color:#fff; white-space:nowrap; font-weight:400; min-width:0; }
   .linha.resposta { grid-template-columns:6.5rem 1fr 7.5rem; }
   #mapa_brasil { background:#fff; border:1px solid #cddbd0; border-radius:10px; }
+  #mapa_brasil { isolation:isolate; }
+  #mapa_brasil .leaflet-bottom { z-index:-1; }  /* legenda atrás do quadro */
   #mapa_brasil .leaflet-interactive { cursor:pointer; }
   .leaflet-tooltip.rotulo-regiao { background:rgba(255,255,255,.88) !important;
              border:0; border-radius:4px; box-shadow:none; padding:2px 6px;
              text-align:center; line-height:1.25; font-size:.8rem; color:#10240f; }
+  .leaflet-tooltip.dica-estado { font-size:.75rem; line-height:1.3; color:#1b3a1f; padding:6px 8px;
+             border:1px solid #cddbd0; pointer-events:none; }
+  .leaflet-tooltip.dica-estado::before { display:none; }
+  .tela-gestao .dica-estado table { margin:3px 0 0; font-size:.75rem; line-height:1.3; }
+  .tela-gestao .dica-estado table > tbody > tr > * { padding:0 0 0 10px; text-align:right; }
+  .tela-gestao .dica-estado table > tbody > tr > :first-child { padding-left:0; text-align:left; }
+  .tela-gestao .dica-estado table > tbody > tr > :last-child { color:#4c6650; font-weight:400; }
   .legenda { display:flex; flex-wrap:wrap; gap:.25rem 1rem; font-size:.85rem;
              margin-bottom:.5rem; }
   .legenda i { display:inline-block; width:12px; height:12px; border-radius:3px;
@@ -491,8 +549,8 @@ tela_gestao <- tabPanel(
       uiOutput("gestao_resposta")
     ),
     p(class = "fonte",
-      "Passe o mouse sobre um estado para ver quantos de seus municípios
-      responderam. Limites: IBGE 2020."),
+      "Passe o mouse sobre um estado (no celular, toque nele) para ver seus
+      indicadores. Limites: IBGE 2020."),
     
     uiOutput("gestao_painel"),
     
@@ -624,11 +682,7 @@ server <- function(input, output, session) {
     faixas <- c(0, 70, 80, 90, 100)
     pal <- colorBin(c("#d3e6d7", "#8fbf9b", "#5c9d6d", "#2f7d46"),
                     domain = c(0, 100), bins = faixas)
-    dica <- sprintf("<b>%s</b> (%s)<br>%s de %s municípios no SINISA<br>%s%% do estado",
-                    estados_mapa$name_state, estados_mapa$regiao,
-                    numero(estados_mapa$responderam), numero(estados_mapa$total),
-                    numero(estados_mapa$pct, 1)) |>
-      lapply(HTML)
+    dica <- lapply(seq_len(nrow(estados_mapa)), dica_estado)
     i <- match(rotulos_mapa$regiao, recortes)
     nomes <- sprintf("<b>%s</b><br>%s municípios", rotulos_mapa$regiao,
                      numero(regioes_ind$n_municipios[i])) |>
@@ -639,6 +693,7 @@ server <- function(input, output, session) {
       attributionControl = FALSE)) |>
       fitBounds(-74, -33.8, -34.8, 5.3) |>
       addPolygons(layerId = ~abbrev_state, label = dica,
+                  labelOptions = labelOptions(className = "dica-estado", offset = c(12, 0)),
                   fillColor = ~pal(pct), fillOpacity = 1, color = "#ffffff", weight = 1,
                   highlightOptions = highlightOptions(color = "#1b3a1f", weight = 3)) |>
       addPolylines(data = brasil_mapa$regioes, color = "#4c6650", weight = 1.5,
@@ -649,7 +704,8 @@ server <- function(input, output, session) {
       addLegend("bottomleft", colors = pal(c(65, 75, 85, 95)),
                 labels = c("menos de 70%", "70 a 80%", "80 a 90%",
                            "90% ou mais"),
-                title = "Municípios que<br>responderam", opacity = 1)
+                title = "Municípios que<br>responderam", opacity = 1) |>
+      htmlwidgets::onRender(ajustar_dica)
   })
   
   # Clicar em um estado seleciona a região dele; clicar de novo volta ao Brasil

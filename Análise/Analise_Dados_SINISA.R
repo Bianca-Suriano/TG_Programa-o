@@ -71,6 +71,7 @@ base <- manejo |>
   transmute(
     ibge            = Cod_IBGE,
     municipio       = Nom_Mun,
+    uf              = UF,
     regiao          = Nom_Região,
     populacao       = as.numeric(DFE0001),
     massa_domic     = as.numeric(GTR1025),  # t/ano
@@ -165,6 +166,7 @@ agrupar_destino <- function(tipo) {
 
 rotas_limpas <- rotas |>
   transmute(ibge    = Cod_IBGE,
+            uf      = UF,
             regiao  = Nom_Região,
             massa   = as.numeric(GTR1008),
             destino = agrupar_destino(GTR1011))
@@ -239,6 +241,23 @@ disposicao_final_regioes <- destino_regioes |>
   group_by(recorte) |>
   mutate(pct = 100 * massa_t_ano / sum(massa_t_ano)) |>
   ungroup()
+
+# Indicadores por estado, mostrados ao passar o mouse no mapa
+disposicao_uf <- rotas_limpas |>
+  filter(destino %in% c("Aterro sanitário", "Aterro controlado",
+                        "Lixão ou vazadouro")) |>
+  group_by(uf) |>
+  summarise(aterro_sanitario_pct = 100 * soma(massa[destino == "Aterro sanitário"]) / soma(massa),
+            aterro_controlado_pct = 100 * soma(massa[destino == "Aterro controlado"]) / soma(massa),
+            lixao_pct = 100 * soma(massa[destino == "Lixão ou vazadouro"]) / soma(massa))
+
+indicadores_uf <- base |>
+  mutate(recorte = uf) |>
+  calcular_indicadores() |>
+  rename(uf = recorte) |>
+  left_join(disposicao_uf, by = "uf")
+stopifnot(nrow(indicadores_uf) == 27,
+          abs(sum(indicadores_uf$massa_rsu_t_ano) - soma(base$massa_rsu)) < 1)
 
 # As cinco regiões têm de somar o Brasil
 so_regioes <- filter(indicadores_regioes, recorte != "Brasil")
@@ -342,7 +361,8 @@ resultados <- list(indicadores = indicadores, destino = destino,
                    indicadores_regioes = indicadores_regioes,
                    destino_regioes = destino_regioes,
                    disposicao_final_regioes = disposicao_final_regioes,
-                   municipios_uf = municipios_uf)
+                   municipios_uf = municipios_uf,
+                   indicadores_uf = indicadores_uf)
 for (nome in names(resultados)) salvar(resultados[[nome]], nome)
 
 # Todos os números que o app mostra saem deste arquivo, lido com readRDS().
@@ -363,6 +383,7 @@ mostrar("DISPOSIÇÃO FINAL (%)",
           pivot_wider(names_from = recorte, values_from = pct, values_fill = 0))
 mostrar("INDICADORES POR REGIÃO", indicadores_regioes)
 mostrar("MUNICÍPIOS NO SINISA POR ESTADO", municipios_uf)
+mostrar("INDICADORES POR ESTADO", indicadores_uf)
 mostrar("DISPOSIÇÃO FINAL POR REGIÃO (%)",
         disposicao_final_regioes |> select(-massa_t_ano) |>
           pivot_wider(names_from = recorte, values_from = pct, values_fill = 0))
