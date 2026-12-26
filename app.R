@@ -3,7 +3,8 @@
 #
 # Para publicar:
 # setwd('C:/Users/bianc/OneDrive - Universidade Federal do ABC/TG_Programação')
-# rsconnect::writeManifest()
+# rsconnect::writeManifest(appFiles = c("app.R", "abc.rds", "sinisa.rds", "brasil.rds",
+#                                       list.files("imagens", full.names = TRUE)))
 
 # Pacotes ---------------------------------------------------------------
 # install.packages(c("shiny", "bslib", "leaflet", "sf"))
@@ -18,38 +19,29 @@ library(sf)
 # novo, rode o script gerar_mapa.R.
 abc <- readRDS("abc.rds")
 
+# Indicadores calculados por Análise/Analise_Dados_SINISA.R. Nenhum número do
+# SINISA é digitado aqui: para mudar um valor, altere o script e rode de novo.
+dados_sinisa <- readRDS("sinisa.rds")
+
+# Valor de um indicador do Brasil, do ABC ou de um município:
+# resumo("Mauá", "seletiva_pct"). As colunas estão em dados_sinisa$indicadores.
+resumo <- function(recorte, coluna) {
+  tabela <- dados_sinisa$indicadores
+  tabela[[coluna]][match(recorte, tabela$recorte)]
+}
+aterro_brasil <- with(dados_sinisa$disposicao_final,
+                      pct[recorte == "Brasil" & destino == "Aterro sanitário"])
+resposta_brasil <- subset(dados_sinisa$indicadores_regioes, recorte == "Brasil")
+nota_sjc <- dados_sinisa$nota_sjc
+
+# Contornos dos estados e regiões, gerados por Análise/Mapa_Brasil.R
+brasil_mapa <- readRDS("brasil.rds")
+
+# Nome da tela 2, usado também pelo atalho da tela inicial
+titulo_gestao <- "Gestão do RSU no Brasil"
+
 municipios <- c("Santo André", "São Bernardo do Campo",
                 "São Caetano do Sul", "Mauá")
-
-# SINISA 2024 (ano-base da planilha), uma linha por município.
-# População e coberturas: Formulário de Cobertura. Massas (t/ano): Formulário de
-# Manejo, aba "Manejo_Resíduos_Sólidos_Urbanos".
-sinisa <- data.frame(
-  municipio     = municipios,
-  populacao     = c(778711, 840499, 172109, 429380),
-  massa_rsu     = c(261190.9, 379711.1, 69984.3, 146954.9),  # domiciliar + limpeza urbana
-  pop_coleta    = c(778711, 840349, 167326, 429380),         # atendida pela coleta
-  pop_seletiva  = c(778711, 840349, 167326, 74937)           # atendida pela coleta seletiva
-)
-
-# Brasil, SINISA 2024: soma dos valores declarados pelos 4.854 municípios que
-# responderam (de 5.570). Não é uma estimativa para o país inteiro.
-# destino_*: massa das rotas de coleta (aba "Manejo_Coleta_e_Destinação") levada
-# direto a cada tipo de disposição; não inclui o que passa antes por transbordo.
-# massa_rsu: corrigida. São José dos Campos (SP) declara 3.288.519 t, exatamente
-# 10 vezes o valor obtido de suas rotas (328.851,9 t = indiferenciada 180.883,6 +
-# recicláveis recuperados 5.421,5 + limpeza urbana 32.432,3 + podas 48.681,6,
-# contadas uma vez, + entulho e volumosos 61.432,9): a vírgula decimal se
-# perdeu. Total declarado: 83.405.929,5 t; corrigido: 80.446.262,4 t.
-brasil <- list(
-  municipios       = 4854,
-  populacao        = 201110435,   # dos municípios que responderam
-  massa_rsu        = 80446262.4,  # t/ano, corrigida (ver acima)
-  pop_seletiva     = 81570628,
-  destino_aterro   = 53957814.8,  # aterro sanitário
-  destino_control  = 7118558.0,   # aterro controlado
-  destino_lixao    = 11801437.1   # lixão ou vazadouro
-)
 
 # Fotos e logo ficam na pasta imagens/
 addResourcePath("imagens", "imagens")
@@ -105,6 +97,8 @@ atalho <- function(id, icone, titulo, texto) {
 
 # Tela 1: Apresentação --------------------------------------------------
 estilo_apresentacao <- tags$style(HTML("
+  .navbar-brand { font-size:1.05rem; }
+  .navbar .nav-link { font-size:.95rem; }
   @media (max-width: 767px) {
     .navbar-brand { white-space:normal; font-size:1rem; max-width:calc(100% - 5rem); }
   }
@@ -190,33 +184,36 @@ tela_apresentacao <- tabPanel(
     layout_columns(
       col_widths = breakpoints(sm = 12, md = 4),
       indicador("Massa coletada",
-                paste(numero(brasil$massa_rsu / 1e6, 1), "milhões"),
+                paste(numero(resumo("Brasil", "massa_rsu_t_ano") / 1e6, 1), "milhões"),
                 "toneladas de RSU por ano"),
       indicador("Coleta seletiva",
-                paste0(numero(100 * brasil$pop_seletiva / brasil$populacao, 1), "%"),
+                paste0(numero(resumo("Brasil", "seletiva_pct"), 1), "%"),
                 "da população atendida"),
       indicador("Destinação em aterro sanitário",
-                paste0(numero(100 * brasil$destino_aterro /
-                                (brasil$destino_aterro + brasil$destino_control +
-                                   brasil$destino_lixao), 1), "%"),
+                paste0(numero(aterro_brasil, 1), "%"),
                 "da massa levada direto a aterros ou lixões")
     ),
     p(class = "fonte",
-      paste0("Fonte: SINISA 2024, dados declarados por ", numero(brasil$municipios),
-             " dos 5.570 municípios. O percentual de destinação não inclui
+      paste0("Fonte: SINISA 2024, dados declarados por ",
+             numero(resposta_brasil$n_municipios), " dos ",
+             numero(resposta_brasil$total_municipios),
+             " municípios. O percentual de destinação não inclui
              resíduos que passam antes por transbordo.")),
     p(class = "fonte",
-      "Nota: a massa coletada foi corrigida. São José dos Campos (SP) consta no
-      SINISA com 3.288.519 t, dez vezes o valor obtido de suas rotas de coleta; foi usado
-      o valor de 328.851,9 t. Sem a correção, o total seria de 83,4 milhões de t."),
+      paste0("Nota: a massa coletada foi corrigida. São José dos Campos (SP) consta no
+      SINISA com ", numero(nota_sjc$declarada_t), " t, dez vezes o valor obtido de suas
+      rotas de coleta; foi usado o valor de ", numero(nota_sjc$corrigida_t, 1),
+      " t. Sem a correção, o total seria de ",
+      numero(nota_sjc$total_declarado_t / 1e6, 1), " milhões de t.")),
     
     h2("ABC Paulista"),
     layout_columns(
       col_widths = breakpoints(sm = 12, md = 4),
       indicador("Massa coletada",
-                paste(numero(sum(sinisa$massa_rsu) / 1000, 1), "mil"),
+                paste(numero(resumo("ABC (4 municípios)", "massa_rsu_t_ano") / 1000, 1),
+                      "mil"),
                 "toneladas de RSU por ano"),
-      indicador("Municípios estudados", length(municipios),
+      indicador("Municípios estudados", resumo("ABC (4 municípios)", "n_municipios"),
                 "Santo André, São Bernardo, São Caetano e Mauá"),
       # PREENCHER: valor em MWh/ano; depois apague pendente = TRUE
       indicador("Potencial energético teórico", "Em cálculo", "MWh por ano",
@@ -227,8 +224,8 @@ tela_apresentacao <- tabPanel(
     h2("Explore o painel"),
     layout_columns(
       col_widths = breakpoints(sm = 6, xl = 3),
-      atalho("ir_gestao", "chart-column", "Gestão dos RSU",
-             "Compare coleta, cooperativas e destino final entre os municípios."),
+      atalho("ir_gestao", "chart-column", titulo_gestao,
+             "Compare coleta, reciclagem e destino final entre as regiões do país."),
       atalho("ir_energia", "bolt", "Potencial Energético",
              "Veja a estimativa para incineração e metano em aterro."),
       atalho("ir_mapa", "map-location-dot", "Mapa",
@@ -252,27 +249,262 @@ tela_apresentacao <- tabPanel(
 )
 
 
-# Tela 2: Gestão dos RSU (objetivo específico 1) ------------------------
+# Tela 2: Gestão do RSU no Brasil (objetivo específico 1) ---------------
+# Os números vêm do sinisa.rds, gerado por Análise/Analise_Dados_SINISA.R.
+regioes_ind  <- dados_sinisa$indicadores_regioes       # uma linha por recorte
+regioes_disp <- dados_sinisa$disposicao_final_regioes  # % por tipo de disposição
+regioes_dest <- dados_sinisa$destino_regioes           # % por primeiro destino
+recortes     <- as.character(regioes_ind$recorte)      # Brasil e as cinco regiões
+
+# Valor de um indicador em um recorte: valor_ind("Sul", "seletiva_pct")
+valor_ind <- function(recorte, coluna) {
+  regioes_ind[[coluna]][match(recorte, recortes)]
+}
+
+# Municípios que responderam ao SINISA, por estado, na ordem do mapa
+estados_mapa <- brasil_mapa$estados
+estados_mapa <- cbind(
+  estados_mapa,
+  dados_sinisa$municipios_uf[match(estados_mapa$abbrev_state,
+                                   dados_sinisa$municipios_uf$uf),
+                             c("regiao", "responderam", "total", "pct")]
+)
+
+# Posição dos nomes das regiões no mapa
+rotulos_mapa <- data.frame(
+  regiao = c("Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste"),
+  lon    = c(-60, -41.5, -45, -52, -54),
+  lat    = c(-4.5, -8.5, -20, -27.3, -15)
+)
+
+# Percentual de um tipo de destino em um recorte
+valor_tipo <- function(tabela, recorte, tipo) {
+  sum(tabela$pct[tabela$recorte == recorte & tabela$destino == tipo])
+}
+
+estilo_gestao <- tags$style(HTML("
+  .tela-gestao, .tela-gestao h2, .tela-gestao h3, .tela-gestao table { color:#1b3a1f; }
+  .tela-gestao h2 { font-size:1.7rem; }
+  .tela-gestao h3 { font-size:1.3rem; margin:2rem 0 .5rem; }
+  .tela-gestao table { font-size:.82rem; }
+  .tela-gestao table > :not(caption) > * > * { padding:.4rem .35rem; }
+  .tela-gestao td:nth-child(-n+2) { white-space:nowrap; }
+  .tela-gestao .radio-inline { margin-right:1rem; }
+  .tela-gestao .leitura { max-width:50em; }
+  .tela-gestao .fonte { color:#4c6650; font-size:.85rem; margin-top:.75rem; }
+  .grafico { background:#fff; border:1px solid #cddbd0; border-radius:10px;
+             padding:1rem 1.25rem; height:100%; }
+  .grafico h4 { font-size:1rem; font-weight:700; margin:0; color:#1b3a1f; }
+  .grafico .unidade { color:#4c6650; font-size:.85rem; margin-bottom:.75rem; }
+  .linha { display:grid; grid-template-columns:6.5rem 1fr 3.2rem; gap:.6rem;
+           align-items:center; height:32px; font-size:.9rem; }
+  .linha.empilhada { grid-template-columns:6.5rem 1fr; }
+  .linha.ativa { font-weight:700; }
+  .linha .numero { text-align:right; font-variant-numeric:tabular-nums; }
+  .trilho { height:20px; }
+  .barra { height:20px; background:#a9c9b0; border-radius:0 4px 4px 0; min-width:2px; }
+  .linha.ativa .barra { background:#2f7d46; }
+  .pilha { display:flex; gap:2px; height:24px; }
+  .pilha div { border-radius:3px; font-size:.8rem; line-height:24px; padding-left:6px;
+               color:#fff; white-space:nowrap; font-weight:400; min-width:0; }
+  .linha.resposta { grid-template-columns:6.5rem 1fr 7.5rem; }
+  #mapa_brasil { background:#fff; border:1px solid #cddbd0; border-radius:10px; }
+  #mapa_brasil .leaflet-interactive { cursor:pointer; }
+  .leaflet-tooltip.rotulo-regiao { background:rgba(255,255,255,.88) !important;
+             border:0; border-radius:4px; box-shadow:none; padding:2px 6px;
+             text-align:center; line-height:1.25; font-size:.8rem; color:#10240f; }
+  .legenda { display:flex; flex-wrap:wrap; gap:.25rem 1rem; font-size:.85rem;
+             margin-bottom:.5rem; }
+  .legenda i { display:inline-block; width:12px; height:12px; border-radius:3px;
+               margin-right:.4rem; vertical-align:-1px; }
+"))
+
+# Gráfico de barras horizontais, uma barra por recorte
+grafico_barras <- function(titulo, unidade, coluna, ativo, casas = 1, maximo = NULL) {
+  valores <- regioes_ind[[coluna]]
+  if (is.null(maximo)) maximo <- max(valores)
+  div(
+    class = "grafico",
+    h4(titulo), div(class = "unidade", unidade),
+    lapply(seq_along(recortes), function(i) {
+      div(
+        class = paste("linha", if (recortes[i] == ativo) "ativa"),
+        title = paste0(recortes[i], ": ", numero(valores[i], casas), " (", unidade, ")"),
+        div(recortes[i]),
+        div(class = "trilho",
+            div(class = "barra", style = sprintf("width:%.2f%%", 100 * valores[i] / maximo))),
+        div(class = "numero", numero(valores[i], casas))
+      )
+    })
+  )
+}
+
+# Quantos municípios de cada recorte responderam ao SINISA
+painel_resposta <- function(ativo) {
+  i <- match(ativo, recortes)
+  div(
+    class = "grafico",
+    h4("Municípios que responderam ao SINISA 2024"),
+    div(class = "unidade", "municípios com dados, do total de cada região"),
+    lapply(seq_along(recortes), function(k) {
+      pct <- regioes_ind$resposta_pct[k]
+      div(
+        class = paste("linha resposta", if (k == i) "ativa"),
+        title = paste0(recortes[k], ": ", numero(pct, 1), "% dos municípios"),
+        div(recortes[k]),
+        div(class = "trilho", div(class = "barra", style = sprintf("width:%.2f%%", pct))),
+        div(class = "numero", numero(regioes_ind$n_municipios[k]), "de",
+            numero(regioes_ind$total_municipios[k]))
+      )
+    }),
+    p(style = "margin:1rem 0 0;",
+      paste0(ativo, ": ", numero(regioes_ind$resposta_pct[i], 1),
+             "% dos municípios responderam. Neles vivem ",
+             numero(regioes_ind$resposta_pop_pct[i], 1), "% da população ",
+             if (ativo == "Brasil") "do país." else "da região."))
+  )
+}
+
+# Barras empilhadas da disposição final. O número só aparece se couber na faixa.
+tipos_disp <- c("Aterro sanitário", "Aterro controlado", "Lixão ou vazadouro")
+cores_disp <- c("#2f7d46", "#d99a1c", "#b5442e")
+texto_disp <- c("#ffffff", "#1b1b1b", "#ffffff")
+
+grafico_disposicao <- function(ativo) {
+  div(
+    class = "grafico",
+    h4("Disposição final"),
+    div(class = "unidade", "% da massa levada direto a aterros ou lixões"),
+    div(class = "legenda",
+        lapply(1:3, function(k) {
+          span(tags$i(style = paste0("background:", cores_disp[k])), tipos_disp[k])
+        })),
+    lapply(recortes, function(r) {
+      pct <- sapply(tipos_disp, function(tipo) valor_tipo(regioes_disp, r, tipo))
+      div(
+        class = paste("linha empilhada", if (r == ativo) "ativa"),
+        div(r),
+        div(class = "pilha",
+            lapply(which(pct > 0), function(k) {
+              div(style = sprintf("flex:%.3f 1 0; background:%s; color:%s;%s", pct[k],
+                                  cores_disp[k], texto_disp[k],
+                                  if (pct[k] < 12) "padding:0;" else ""),
+                  title = paste0(r, ", ", tipos_disp[k], ": ", numero(pct[k], 1), "%"),
+                  if (pct[k] >= 12) paste0(numero(pct[k]), "%"))
+            }))
+      )
+    })
+  )
+}
+
+# Número de destaque do recorte escolhido, com o Brasil como referência
+destaque_regiao <- function(titulo, valor, referencia, ativo, casas, unidade) {
+  indicador(
+    titulo, paste0(numero(valor, casas), if (unidade == "%") "%"),
+    paste0(if (unidade != "%") unidade,
+           if (unidade != "%" && ativo != "Brasil") " | ",
+           if (ativo != "Brasil") paste0("Brasil: ", numero(referencia, casas),
+                                         if (unidade == "%") "%"))
+  )
+}
+
+painel_gestao <- function(ativo) {
+  aterro <- function(r) valor_tipo(regioes_disp, r, "Aterro sanitário")
+  lixao  <- function(r) numero(valor_tipo(regioes_disp, r, "Lixão ou vazadouro"), 1)
+  pct    <- function(r, coluna) paste0(numero(valor_ind(r, coluna), 1), "%")
+  goiania <- dados_sinisa$nota_goiania
+  duas_colunas <- breakpoints(sm = 12, lg = 6)
+  
+  tagList(
+    layout_columns(
+      col_widths = breakpoints(sm = 6, xl = 3),
+      destaque_regiao("Massa coletada", valor_ind(ativo, "massa_kg_hab_dia"),
+                      valor_ind("Brasil", "massa_kg_hab_dia"), ativo, 2, "kg/hab/dia"),
+      destaque_regiao("População com coleta", valor_ind(ativo, "coleta_pct"),
+                      valor_ind("Brasil", "coleta_pct"), ativo, 1, "%"),
+      destaque_regiao("População com coleta seletiva", valor_ind(ativo, "seletiva_pct"),
+                      valor_ind("Brasil", "seletiva_pct"), ativo, 1, "%"),
+      destaque_regiao("Disposição em aterro sanitário", aterro(ativo),
+                      aterro("Brasil"), ativo, 1, "%")
+    ),
+    
+    h3("Quanto se coleta e para onde vai"),
+    p(class = "leitura",
+      paste0("A maior desigualdade está no destino: os lixões recebem ", lixao("Norte"),
+             "% da massa no Norte e ", lixao("Nordeste"), "% no Nordeste, contra ",
+             lixao("Sul"), "% no Sul.")),
+    layout_columns(
+      col_widths = duas_colunas,
+      grafico_barras("Massa coletada por habitante", "kg/hab/dia",
+                     "massa_kg_hab_dia", ativo, casas = 2),
+      grafico_disposicao(ativo)
+    ),
+    p(class = "fonte",
+      paste0("O valor do Centro-Oeste é puxado por Goiânia, que declara ",
+             numero(goiania$goiania_kg, 1), " kg/hab/dia. Sem ela, a região teria ",
+             numero(goiania$centro_oeste_sem, 2), " kg/hab/dia.")),
+    
+    h3("Quem é atendido pela coleta"),
+    p(class = "leitura",
+      paste0("A coleta chega à maior parte da população em todas as regiões. A coleta
+             seletiva, não: atende ", pct("Sul", "seletiva_pct"), " no Sul e ",
+             pct("Nordeste", "seletiva_pct"), " no Nordeste.")),
+    layout_columns(
+      col_widths = duas_colunas,
+      grafico_barras("Coleta de resíduos", "% da população atendida",
+                     "coleta_pct", ativo, maximo = 100),
+      grafico_barras("Coleta seletiva", "% da população atendida",
+                     "seletiva_pct", ativo, maximo = 100)
+    ),
+    
+    h3("Quanto se recupera"),
+    p(class = "leitura",
+      paste0("Mesmo com coleta seletiva, pouco material volta para a cadeia
+             produtiva: ", pct("Brasil", "recuperacao_pct"), " da massa no Brasil e ",
+             pct("Sul", "recuperacao_pct"), " no Sul, a região que mais recupera.")),
+    layout_columns(
+      col_widths = duas_colunas,
+      grafico_barras("Resíduos recuperados", "% da massa coletada",
+                     "recuperacao_pct", ativo),
+      grafico_barras("Catadores organizados",
+                     "por 100 mil habitantes, em cooperativas ou associações",
+                     "catadores_100mil_hab", ativo)
+    )
+  )
+}
+
 tela_gestao <- tabPanel(
-  title = "Gestão dos RSU",
+  title = titulo_gestao,
+  estilo_gestao,
   
-  h3("Gestão dos resíduos sólidos urbanos"),
-  p("Indicadores do SINISA 2024 para o Brasil e os municípios do ABC Paulista."),
-  
-  # input$gestao_recorte: use no server para filtrar os dados
-  checkboxGroupInput("gestao_recorte", "Comparar:",
-                     choices  = c("Brasil", municipios),
-                     selected = c("Brasil", municipios),
-                     inline   = TRUE),
-  
-  layout_columns(
-    col_widths = breakpoints(sm = 12, lg = 6),
-    quadro("Massa coletada per capita", "Gráfico de barras: kg/hab/dia"),
-    quadro("Cobertura da coleta", "Gráfico de barras: convencional e seletiva, em %"),
-    quadro("Cooperativas de catadores", "Gráfico ou tabela: atuação por município"),
-    quadro("Destino final", "Barras empilhadas: % da massa por tipo de destino")
-  ),
-  quadro("Tabela síntese", "Tabela com todos os indicadores por município", 180)
+  div(
+    class = "tela-gestao",
+    h2("Como o Brasil gerencia seus resíduos sólidos urbanos?"),
+    p(class = "leitura",
+      "Indicadores do SINISA 2024 para o país e suas cinco regiões. Clique em uma
+      região do mapa, ou escolha abaixo, para destacá-la em toda a tela."),
+    radioButtons("gestao_recorte", "Destacar:", choices = recortes, inline = TRUE),
+    
+    layout_columns(
+      col_widths = breakpoints(sm = 12, lg = 6),
+      leafletOutput("mapa_brasil", height = 460),
+      uiOutput("gestao_resposta")
+    ),
+    p(class = "fonte",
+      "Passe o mouse sobre um estado para ver quantos de seus municípios
+      responderam. Limites: IBGE 2020."),
+    
+    uiOutput("gestao_painel"),
+    
+    h3("Tabela síntese"),
+    div(class = "table-responsive", tableOutput("gestao_tabela")),
+    p(class = "fonte",
+      "Fonte: SINISA 2024, soma dos dados declarados pelos municípios que
+      responderam. Não é uma estimativa para o país inteiro: a resposta foi menor no
+      Nordeste. A massa de São José dos Campos (SP) foi corrigida, porque consta dez
+      vezes maior na fonte. A disposição final não inclui o que passa antes por
+      transbordo.")
+  )
 )
 
 
@@ -360,7 +592,7 @@ server <- function(input, output, session) {
   
   # Tela 1: Apresentação
   # Os cartões levam às outras telas (o nome é o title de cada tabPanel)
-  observeEvent(input$ir_gestao,      updateNavbarPage(session, "telas", "Gestão dos RSU"))
+  observeEvent(input$ir_gestao,      updateNavbarPage(session, "telas", titulo_gestao))
   observeEvent(input$ir_energia,     updateNavbarPage(session, "telas", "Potencial Energético"))
   observeEvent(input$ir_mapa,        updateNavbarPage(session, "telas", "Mapa"))
   observeEvent(input$ir_metodologia, updateNavbarPage(session, "telas", "Metodologia e Dados"))
@@ -375,16 +607,93 @@ server <- function(input, output, session) {
   
   output$tabela_inicial <- renderTable({
     data.frame(
-      "Município"           = sinisa$municipio,
-      "População"           = numero(sinisa$populacao),
-      "RSU (t/ano)"         = numero(sinisa$massa_rsu),
-      "RSU (kg/hab/dia)"    = numero(sinisa$massa_rsu * 1000 / sinisa$populacao / 365, 2),
-      "Coleta seletiva (%)" = numero(100 * sinisa$pop_seletiva / sinisa$populacao, 1),
+      "Município"           = municipios,
+      "População"           = numero(resumo(municipios, "populacao")),
+      "RSU (t/ano)"         = numero(resumo(municipios, "massa_rsu_t_ano")),
+      "RSU (kg/hab/dia)"    = numero(resumo(municipios, "massa_kg_hab_dia"), 2),
+      "Coleta seletiva (%)" = numero(resumo(municipios, "seletiva_pct"), 1),
       check.names = FALSE
     )
   }, align = "lrrrr", width = "100%")
   
-  # Tela 2: Gestão. PREENCHER: gráficos e tabela, usando input$gestao_recorte
+  # Tela 2: Gestão do RSU no Brasil
+  output$gestao_painel   <- renderUI(painel_gestao(input$gestao_recorte))
+  output$gestao_resposta <- renderUI(painel_resposta(input$gestao_recorte))
+  
+  output$mapa_brasil <- renderLeaflet({
+    faixas <- c(0, 70, 80, 90, 100)
+    pal <- colorBin(c("#d3e6d7", "#8fbf9b", "#5c9d6d", "#2f7d46"),
+                    domain = c(0, 100), bins = faixas)
+    dica <- sprintf("<b>%s</b> (%s)<br>%s de %s municípios no SINISA<br>%s%% do estado",
+                    estados_mapa$name_state, estados_mapa$regiao,
+                    numero(estados_mapa$responderam), numero(estados_mapa$total),
+                    numero(estados_mapa$pct, 1)) |>
+      lapply(HTML)
+    i <- match(rotulos_mapa$regiao, recortes)
+    nomes <- sprintf("<b>%s</b><br>%s municípios", rotulos_mapa$regiao,
+                     numero(regioes_ind$n_municipios[i])) |>
+      lapply(HTML)
+    
+    leaflet(estados_mapa, options = leafletOptions(
+      scrollWheelZoom = FALSE, zoomSnap = 0.25, minZoom = 3, maxZoom = 7,
+      attributionControl = FALSE)) |>
+      fitBounds(-74, -33.8, -34.8, 5.3) |>
+      addPolygons(layerId = ~abbrev_state, label = dica,
+                  fillColor = ~pal(pct), fillOpacity = 1, color = "#ffffff", weight = 1,
+                  highlightOptions = highlightOptions(color = "#1b3a1f", weight = 3)) |>
+      addPolylines(data = brasil_mapa$regioes, color = "#4c6650", weight = 1.5,
+                   opacity = 1, options = pathOptions(interactive = FALSE)) |>
+      addLabelOnlyMarkers(data = rotulos_mapa, lng = ~lon, lat = ~lat, label = nomes,
+                          labelOptions = labelOptions(noHide = TRUE, direction = "center",
+                                                      className = "rotulo-regiao")) |>
+      addLegend("bottomleft", colors = pal(c(65, 75, 85, 95)),
+                labels = c("menos de 70%", "70 a 80%", "80 a 90%",
+                           "90% ou mais"),
+                title = "Municípios que<br>responderam", opacity = 1)
+  })
+  
+  # Clicar em um estado seleciona a região dele; clicar de novo volta ao Brasil
+  observeEvent(input$mapa_brasil_shape_click, {
+    uf <- input$mapa_brasil_shape_click$id
+    regiao <- estados_mapa$regiao[match(uf, estados_mapa$abbrev_state)]
+    req(!is.na(regiao))
+    if (regiao == input$gestao_recorte) regiao <- "Brasil"
+    updateRadioButtons(session, "gestao_recorte", selected = regiao)
+  })
+  
+  # Contorno mais forte na região selecionada
+  observeEvent(input$gestao_recorte, {
+    mapa <- leafletProxy("mapa_brasil") |> clearGroup("selecionada")
+    contorno <- brasil_mapa$regioes[brasil_mapa$regioes$name_region == input$gestao_recorte, ]
+    if (nrow(contorno) > 0) {
+      addPolylines(mapa, data = contorno, group = "selecionada", color = "#10240f",
+                   weight = 4, opacity = 1, options = pathOptions(interactive = FALSE))
+    }
+  }, ignoreInit = TRUE)
+  
+  output$gestao_tabela <- renderTable({
+    data.frame(
+      "Recorte"                      = recortes,
+      "Municípios que responderam"   = paste(numero(regioes_ind$n_municipios), "de",
+                                             numero(regioes_ind$total_municipios)),
+      "População representada (%)"   = numero(regioes_ind$resposta_pop_pct, 1),
+      "Massa (mil t/ano)"            = numero(regioes_ind$massa_rsu_t_ano / 1000),
+      "Massa (kg/hab/dia)"           = numero(regioes_ind$massa_kg_hab_dia, 2),
+      "Coleta (%)"                   = numero(regioes_ind$coleta_pct, 1),
+      "Coleta seletiva (%)"          = numero(regioes_ind$seletiva_pct, 1),
+      "Recuperado (%)"               = numero(regioes_ind$recuperacao_pct, 1),
+      "Catadores por 100 mil hab."   = numero(regioes_ind$catadores_100mil_hab, 1),
+      "Aterro sanitário (%)"         = numero(sapply(recortes, function(r)
+        valor_tipo(regioes_disp, r, "Aterro sanitário")), 1),
+      "Aterro controlado (%)"        = numero(sapply(recortes, function(r)
+        valor_tipo(regioes_disp, r, "Aterro controlado")), 1),
+      "Lixão (%)"                    = numero(sapply(recortes, function(r)
+        valor_tipo(regioes_disp, r, "Lixão ou vazadouro")), 1),
+      "Passa por transbordo (%)"     = numero(sapply(recortes, function(r)
+        valor_tipo(regioes_dest, r, "Transbordo")), 1),
+      check.names = FALSE
+    )
+  }, align = paste0("l", strrep("r", 12)), width = "100%")
   
   # Tela 3: Potencial energético. PREENCHER: usando input$energia_municipio
   

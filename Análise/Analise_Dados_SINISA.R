@@ -3,8 +3,9 @@
 # caso no ABC Paulista
 #
 # O que faz: lê as planilhas do SINISA, corrige um erro de preenchimento, calcula
-# os indicadores do Brasil e dos quatro municípios e salva as tabelas em
-# Análise/resultados/.
+# os indicadores do Brasil, das cinco regiões e dos quatro municípios e salva as
+# tabelas em Análise/resultados/. O sinisa.rds, que o app lê, fica na pasta do
+# projeto, junto do app.R.
 #
 # Como rodar: abra no RStudio e clique em Source. As colunas são chamadas pelo
 # código oficial do SINISA, por exemplo GTR1028 (massa de RSU coletada).
@@ -29,6 +30,7 @@ municipios_abc <- c("3547809" = "Santo André",
                     "3548708" = "São Bernardo do Campo",
                     "3548807" = "São Caetano do Sul",
                     "3529401" = "Mauá")
+regioes <- c("Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste")
 ordem <- c("Brasil", "ABC (4 municípios)", unname(municipios_abc))
 
 # O SINISA calcula os indicadores diários com 365 dias, embora 2024 seja bissexto
@@ -41,7 +43,7 @@ unzip(arquivo_zip, exdir = pasta_temp, junkpaths = TRUE)
 
 # Lê uma aba. Os códigos das variáveis ficam na linha 13 dos formulários e na
 # linha 11 da planilha de indicadores.
-ler_sinisa <- function(arquivo, aba, linha_codigos = 13) {
+ler_sinisa <- function(arquivo, aba, linha_codigos = 13, so_respondentes = TRUE) {
   dados <- read_excel(file.path(pasta_temp, arquivo), sheet = aba,
                       skip = linha_codigos - 1,
                       col_types = "text", na = c("", "null"),
@@ -51,11 +53,12 @@ ler_sinisa <- function(arquivo, aba, linha_codigos = 13) {
   names(dados)[1:3] <- c("respondeu", "Cod_IBGE", "Nom_Mun")
   dados <- dados[, names(dados) != "" & !duplicated(names(dados))]
   dados |>
-    filter(grepl("^[0-9]{7}$", Cod_IBGE), respondeu == "Sim")
+    filter(grepl("^[0-9]{7}$", Cod_IBGE), respondeu %in% c("Sim", if (!so_respondentes) "Não"))
 }
 
-cobertura <- ler_sinisa("SINISA_RESIDUOS_Informacoes_Formulario_Cobertura_2024.xlsx",
-                        "Cobertura")
+todos <- ler_sinisa("SINISA_RESIDUOS_Informacoes_Formulario_Cobertura_2024.xlsx",
+                    "Cobertura", so_respondentes = FALSE)  # os 5.570 municípios
+cobertura <- filter(todos, respondeu == "Sim")
 arquivo_manejo <- "SINISA_RESIDUOS_Informacoes_Formulario_Manejo_2024.xlsx"
 manejo <- ler_sinisa(arquivo_manejo, "Manejo_Resíduos_Sólidos_Urbanos")
 rotas  <- ler_sinisa(arquivo_manejo, "Manejo_Coleta_e_Destinação")
@@ -68,6 +71,7 @@ base <- manejo |>
   transmute(
     ibge            = Cod_IBGE,
     municipio       = Nom_Mun,
+    regiao          = Nom_Região,
     populacao       = as.numeric(DFE0001),
     massa_domic     = as.numeric(GTR1025),  # t/ano
     massa_limpeza   = as.numeric(GTR1027),  # t/ano
@@ -90,7 +94,11 @@ base <- manejo |>
 sjc <- base$ibge == "3549904"
 stopifnot(sum(sjc) == 1, base$massa_rsu[sjc] == 3288519)  # avisa se a fonte mudar
 massas <- c("massa_domic", "massa_limpeza", "massa_rsu", "massa_recuperada")
+nota_sjc <- data.frame(declarada_t        = base$massa_rsu[sjc],
+                       total_declarado_t  = sum(base$massa_rsu, na.rm = TRUE))
 base[sjc, massas] <- base[sjc, massas] / 10
+nota_sjc$corrigida_t       <- base$massa_rsu[sjc]
+nota_sjc$total_corrigido_t <- sum(base$massa_rsu, na.rm = TRUE)
 
 # Outros municípios com total muito acima da soma das rotas: só listados, sem
 # correção, porque o efeito no total do Brasil é desprezível.
@@ -119,21 +127,25 @@ base_recortes <- bind_rows(
 
 soma <- function(x) sum(x, na.rm = TRUE)
 
-indicadores <- base_recortes |>
-  group_by(recorte) |>
-  summarise(
-    n_municipios         = n(),
-    populacao            = soma(populacao),
-    massa_rsu_t_ano      = soma(massa_rsu),
-    massa_kg_hab_dia     = massa_rsu_t_ano * 1000 / populacao / dias_ano,
-    coleta_pct           = 100 * soma(pop_coleta) / populacao,
-    seletiva_pct         = 100 * soma(pop_seletiva) / populacao,
-    recuperada_t_ano     = soma(massa_recuperada),
-    recuperacao_pct      = 100 * recuperada_t_ano / massa_rsu_t_ano,
-    cooperativas         = soma(cooperativas),
-    catadores            = soma(catadores),
-    catadores_100mil_hab = 1e5 * catadores / populacao
-  )
+# Usada para o Brasil e o ABC e, na seção 6, para as regiões
+calcular_indicadores <- function(tabela) {
+  tabela |>
+    group_by(recorte) |>
+    summarise(
+      n_municipios         = n(),
+      populacao            = soma(populacao),
+      massa_rsu_t_ano      = soma(massa_rsu),
+      massa_kg_hab_dia     = massa_rsu_t_ano * 1000 / populacao / dias_ano,
+      coleta_pct           = 100 * soma(pop_coleta) / populacao,
+      seletiva_pct         = 100 * soma(pop_seletiva) / populacao,
+      recuperada_t_ano     = soma(massa_recuperada),
+      recuperacao_pct      = 100 * recuperada_t_ano / massa_rsu_t_ano,
+      cooperativas         = soma(cooperativas),
+      catadores            = soma(catadores),
+      catadores_100mil_hab = 1e5 * catadores / populacao
+    )
+}
+indicadores <- calcular_indicadores(base_recortes)
 
 
 # 5. Destino da massa coletada -------------------------------------------
@@ -153,6 +165,7 @@ agrupar_destino <- function(tipo) {
 
 rotas_limpas <- rotas |>
   transmute(ibge    = Cod_IBGE,
+            regiao  = Nom_Região,
             massa   = as.numeric(GTR1008),
             destino = agrupar_destino(GTR1011))
 rotas_abc <- filter(rotas_limpas, ibge %in% names(municipios_abc))
@@ -178,7 +191,79 @@ disposicao_final <- destino |>
   ungroup()
 
 
-# 6. Composição gravimétrica ----------------------------------------------
+# 6. Regiões do Brasil ----------------------------------------------------
+# Mesmas contas, agora por região. A linha "Brasil" serve de referência.
+ordem_regioes <- c("Brasil", regioes)
+
+indicadores_regioes <- bind_rows(
+  mutate(base, recorte = "Brasil"),
+  mutate(base, recorte = regiao)
+) |>
+  mutate(recorte = factor(recorte, levels = ordem_regioes)) |>
+  calcular_indicadores()
+
+# Quantos municípios responderam e quanto da população eles representam
+resposta <- bind_rows(mutate(todos, recorte = "Brasil"),
+                      mutate(todos, recorte = Nom_Região)) |>
+  mutate(recorte = factor(recorte, levels = ordem_regioes),
+         pop = as.numeric(DFE0001)) |>
+  group_by(recorte) |>
+  summarise(total_municipios = n(),
+            resposta_pct     = 100 * mean(respondeu == "Sim"),
+            resposta_pop_pct = 100 * sum(pop[respondeu == "Sim"]) / sum(pop))
+indicadores_regioes <- left_join(indicadores_regioes, resposta, by = "recorte")
+
+# O mesmo por estado, para o mapa do Brasil
+municipios_uf <- todos |>
+  group_by(uf = UF, regiao = Nom_Região) |>
+  summarise(responderam = sum(respondeu == "Sim"),
+            total       = n(),
+            pct         = 100 * responderam / total,
+            .groups     = "drop")
+stopifnot(nrow(municipios_uf) == 27, sum(municipios_uf$total) == 5570,
+          sum(municipios_uf$responderam) == nrow(base))
+
+destino_regioes <- bind_rows(
+  mutate(rotas_limpas, recorte = "Brasil"),
+  mutate(rotas_limpas, recorte = regiao)
+) |>
+  mutate(recorte = factor(recorte, levels = ordem_regioes)) |>
+  group_by(recorte, destino) |>
+  summarise(massa_t_ano = soma(massa), .groups = "drop_last") |>
+  mutate(pct = 100 * massa_t_ano / sum(massa_t_ano)) |>
+  ungroup()
+
+disposicao_final_regioes <- destino_regioes |>
+  filter(destino %in% c("Aterro sanitário", "Aterro controlado",
+                        "Lixão ou vazadouro")) |>
+  group_by(recorte) |>
+  mutate(pct = 100 * massa_t_ano / sum(massa_t_ano)) |>
+  ungroup()
+
+# As cinco regiões têm de somar o Brasil
+so_regioes <- filter(indicadores_regioes, recorte != "Brasil")
+so_brasil  <- filter(indicadores_regioes, recorte == "Brasil")
+stopifnot(
+  sum(so_regioes$n_municipios) == so_brasil$n_municipios,
+  sum(so_regioes$populacao) == so_brasil$populacao,
+  abs(sum(so_regioes$massa_rsu_t_ano) - so_brasil$massa_rsu_t_ano) < 1,
+  abs(sum(destino_regioes$massa_t_ano) - 2 * sum(rotas_limpas$massa, na.rm = TRUE)) < 1
+)
+
+# Goiânia declara 3,7 kg/hab/dia e pesa muito no Centro-Oeste. Valor da região
+# sem ela, para a nota da tela. O dado da fonte não foi alterado.
+sem_goiania <- base |>
+  filter(regiao == "Centro-Oeste", ibge != "5208707") |>
+  summarise(massa_kg_hab_dia = soma(massa_rsu) * 1000 / soma(populacao) / dias_ano)
+goiania <- filter(base, ibge == "5208707")
+stopifnot(nrow(goiania) == 1, goiania$municipio == "Goiânia")
+nota_goiania <- data.frame(
+  goiania_kg       = goiania$massa_rsu * 1000 / goiania$populacao / dias_ano,
+  centro_oeste_sem = sem_goiania$massa_kg_hab_dia
+)
+
+
+# 7. Composição gravimétrica ----------------------------------------------
 # Só Santo André e São Bernardo declararam estudo próprio. São Caetano e Mauá
 # recebem a média dos dois, ponderada pela massa de RSU coletada.
 componentes <- c(GTR1501 = "Alimentos e verdes", GTR1502 = "Vidros",
@@ -209,7 +294,7 @@ composicao <- bind_rows(
   arrange(municipio, componente)
 
 
-# 7. Conferência ----------------------------------------------------------
+# 8. Conferência ----------------------------------------------------------
 # Compara nossos cálculos com os indicadores publicados pelo próprio SINISA.
 conferencia <- oficial |>
   filter(Cod_IBGE %in% names(municipios_abc)) |>
@@ -239,7 +324,7 @@ if (!all(conferencia$confere %in% TRUE)) {
 }
 
 
-# 8. Resultados -----------------------------------------------------------
+# 9. Resultados -----------------------------------------------------------
 # CSV com ponto e vírgula e vírgula decimal, que abre direto no Excel em português
 salvar <- function(tabela, nome) {
   arquivo <- file(file.path(pasta_saida, paste0(nome, ".csv")), "w",
@@ -250,14 +335,20 @@ salvar <- function(tabela, nome) {
 }
 
 # O final _ABC marca as tabelas que só têm dados dos municípios do ABC. As demais
-# trazem o Brasil e o ABC juntos, para comparação.
+# trazem o Brasil e o ABC juntos, ou o Brasil e as regiões (final _regioes).
 resultados <- list(indicadores = indicadores, destino = destino,
                    disposicao_final = disposicao_final,
-                   composicao_ABC = composicao, conferencia_ABC = conferencia)
+                   composicao_ABC = composicao, conferencia_ABC = conferencia,
+                   indicadores_regioes = indicadores_regioes,
+                   destino_regioes = destino_regioes,
+                   disposicao_final_regioes = disposicao_final_regioes,
+                   municipios_uf = municipios_uf)
 for (nome in names(resultados)) salvar(resultados[[nome]], nome)
 
-# Os mesmos resultados em um arquivo só, para o app ler com readRDS()
-saveRDS(lapply(resultados, as.data.frame), file.path(pasta_saida, "sinisa.rds"))
+# Todos os números que o app mostra saem deste arquivo, lido com readRDS().
+# Além das tabelas acima, leva os valores citados nas notas das telas.
+notas <- list(nota_goiania = nota_goiania, nota_sjc = nota_sjc)
+saveRDS(lapply(c(resultados, notas), as.data.frame), "sinisa.rds")
 
 mostrar <- function(titulo, tabela) {
   cat("\n", titulo, "\n", sep = "")
@@ -270,6 +361,15 @@ mostrar("DESTINO DA MASSA COLETADA (%)",
 mostrar("DISPOSIÇÃO FINAL (%)",
         disposicao_final |> select(-massa_t_ano) |>
           pivot_wider(names_from = recorte, values_from = pct, values_fill = 0))
+mostrar("INDICADORES POR REGIÃO", indicadores_regioes)
+mostrar("MUNICÍPIOS NO SINISA POR ESTADO", municipios_uf)
+mostrar("DISPOSIÇÃO FINAL POR REGIÃO (%)",
+        disposicao_final_regioes |> select(-massa_t_ano) |>
+          pivot_wider(names_from = recorte, values_from = pct, values_fill = 0))
+mostrar("DESTINO POR REGIÃO (%)",
+        destino_regioes |> select(-massa_t_ano) |>
+          pivot_wider(names_from = recorte, values_from = pct, values_fill = 0))
+mostrar("CENTRO-OESTE SEM GOIÂNIA (kg/hab/dia)", nota_goiania)
 mostrar("COMPOSIÇÃO GRAVIMÉTRICA (%)",
         composicao |> select(-origem) |>
           pivot_wider(names_from = municipio, values_from = pct))
