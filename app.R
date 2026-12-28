@@ -33,6 +33,8 @@ aterro_brasil <- with(dados_sinisa$disposicao_final,
                       pct[recorte == "Brasil" & destino == "Aterro sanitário"])
 resposta_brasil <- subset(dados_sinisa$indicadores_regioes, recorte == "Brasil")
 nota_sjc <- dados_sinisa$nota_sjc
+resumo_energia_abc <- with(dados_sinisa$energia_ABC,
+                           incineracao_gwh[recorte == "ABC (4 municípios)"])
 
 # Contornos dos estados e regiões, gerados por Análise/Mapa_Brasil.R
 brasil_mapa <- readRDS("brasil.rds")
@@ -71,10 +73,6 @@ espaco <- function(texto, altura = 260) {
                    "border:2px dashed #9db8a2; border-radius:8px; color:#4c6650;"),
     texto
   )
-}
-
-quadro <- function(titulo, texto, altura = 260) {
-  card(card_header(titulo), espaco(texto, altura))
 }
 
 # Número no padrão brasileiro: 857841.2 vira "857.841"
@@ -215,11 +213,12 @@ tela_apresentacao <- tabPanel(
                 "toneladas de RSU por ano"),
       indicador("Municípios estudados", resumo("ABC (4 municípios)", "n_municipios"),
                 "Santo André, São Bernardo, São Caetano e Mauá"),
-      # PREENCHER: valor em MWh/ano; depois apague pendente = TRUE
-      indicador("Potencial energético teórico", "Em cálculo", "MWh por ano",
-                pendente = TRUE)
+      indicador("Potencial energético teórico",
+                paste(numero(resumo_energia_abc), "GWh"),
+                "por ano, em calor, se tudo fosse incinerado")
     ),
-    p(class = "fonte", "Fonte: SINISA 2024, soma dos quatro municípios."),
+    p(class = "fonte", "Fonte: SINISA 2024, soma dos quatro municípios. Potencial
+      calculado pelo modelo de Drudi et al. (2019), sem eficiência de conversão."),
     
     h2("Explore o painel"),
     layout_columns(
@@ -567,29 +566,188 @@ tela_gestao <- tabPanel(
 
 
 # Tela 3: Potencial energético (objetivo específico 2) ------------------
+# Os números vêm do sinisa.rds. O cálculo e os parâmetros estão na seção 8 de
+# Análise/Analise_Dados_SINISA.R.
+energia          <- dados_sinisa$energia_ABC          # uma linha por recorte
+energia_fracoes  <- dados_sinisa$energia_fracoes_ABC  # % por tipo de resíduo
+energia_cenarios <- dados_sinisa$energia_cenarios_metano_ABC
+energia_par      <- dados_sinisa$energia_parametros_ABC
+recorte_abc      <- "ABC (4 municípios)"
+
+# Valor de um recorte: valor_energia("Mauá", "metano_gwh")
+valor_energia <- function(recorte, coluna) {
+  energia[[coluna]][match(recorte, energia$recorte)]
+}
+
+# Nome com asterisco quando a composição do município é estimada
+nome_energia <- function(recorte) {
+  estimada <- valor_energia(recorte, "composicao_estimada") & recorte != recorte_abc
+  paste0(recorte, ifelse(estimada, "*", ""))
+}
+
+estilo_energia <- tags$style(HTML("
+  .linha.municipio { grid-template-columns:10.5rem 1fr 3.2rem; }
+  .linha.fracao { grid-template-columns:8.5rem 1fr 3.2rem; }
+  .trilho.faixa { position:relative; }
+  .faixa .extremos { position:absolute; top:5px; height:10px; border:solid #10240f;
+                     border-width:0 2px; }
+  .faixa .extremos::after { content:''; position:absolute; left:0; right:0; top:4px;
+                     height:2px; background:#10240f; }
+  .aviso { background:#fff8e6; border:1px solid #d99a1c; border-radius:10px;
+           padding:.9rem 1.25rem; margin-top:1rem; max-width:60em; }
+  @media (max-width: 575px) {
+    .linha.municipio { grid-template-columns:6.5rem 1fr 3rem; height:auto;
+                       min-height:42px; line-height:1.2; }
+  }
+"))
+
+# Barras por município, em GWh/ano. As duas rotas usam a mesma escala, para que os
+# gráficos possam ser comparados. minimo e maximo (opcionais) desenham a faixa.
+grafico_energia <- function(titulo, unidade, coluna, ativo, minimo = NULL, maximo = NULL) {
+  escala <- max(energia$incineracao_max_gwh[energia$recorte != recorte_abc])
+  div(
+    class = "grafico",
+    h4(titulo), div(class = "unidade", unidade),
+    lapply(municipios, function(m) {
+      valor <- valor_energia(m, coluna)
+      faixa <- if (!is.null(minimo)) c(valor_energia(m, minimo), valor_energia(m, maximo))
+      div(
+        class = paste("linha municipio", if (ativo %in% c(m, recorte_abc)) "ativa"),
+        title = paste0(m, ": ", numero(valor), " GWh/ano",
+                       if (!is.null(faixa)) paste0(" (de ", numero(faixa[1]), " a ",
+                                                   numero(faixa[2]), ")")),
+        div(nome_energia(m)),
+        div(class = "trilho faixa",
+            div(class = "barra", style = sprintf("width:%.2f%%", 100 * valor / escala)),
+            if (!is.null(faixa)) {
+              div(class = "extremos",
+                  style = sprintf("left:%.2f%%; width:%.2f%%", 100 * faixa[1] / escala,
+                                  100 * diff(faixa) / escala))
+            }),
+        div(class = "numero", numero(valor))
+      )
+    })
+  )
+}
+
+# Barras por tipo de resíduo do recorte escolhido, na ordem da composição
+grafico_fracoes <- function(titulo, unidade, coluna, ativo) {
+  dados <- energia_fracoes[energia_fracoes$recorte == ativo, ]
+  dados <- dados[order(-dados$massa_pct), ]
+  escala <- max(energia_fracoes[c("massa_pct", "calor_pct", "metano_pct")])
+  div(
+    class = "grafico",
+    h4(titulo), div(class = "unidade", unidade),
+    lapply(seq_len(nrow(dados)), function(i) {
+      valor <- dados[[coluna]][i]
+      div(
+        class = "linha fracao",
+        title = paste0(dados$componente[i], ": ", numero(valor, 1), "%"),
+        div(as.character(dados$componente[i])),
+        div(class = "trilho",
+            if (valor > 0) div(class = "barra", style = sprintf(
+              "background:#2f7d46; width:%.2f%%", 100 * valor / escala))),
+        div(class = "numero", if (valor > 0) numero(valor, 1) else "–")
+      )
+    })
+  )
+}
+
+painel_energia <- function(ativo) {
+  v <- function(coluna, casas = 0) numero(valor_energia(ativo, coluna), casas)
+  peso <- function(componente, coluna) {
+    linha <- energia_fracoes$recorte == ativo & energia_fracoes$componente == componente
+    paste0(numero(energia_fracoes[[coluna]][linha]), "%")
+  }
+  cenarios <- energia_cenarios$metano_gwh[energia_cenarios$recorte == ativo]
+  
+  tagList(
+    layout_columns(
+      col_widths = breakpoints(sm = 6, xl = 3),
+      indicador("Massa coletada", v("massa_rsu_t_ano"), "toneladas de RSU por ano"),
+      indicador("Poder calorífico (LHV)", v("lhv_mj_kg", 2),
+                paste0("MJ/kg | ", v("lhv_min", 2), " a ", v("lhv_max", 2),
+                       " conforme a umidade")),
+      indicador("Incineração", v("incineracao_gwh"),
+                paste0("GWh/ano de calor | ", v("incineracao_min_gwh"), " a ",
+                       v("incineracao_max_gwh"))),
+      indicador("Metano em aterro (preliminar)", v("metano_gwh"),
+                paste0("GWh/ano de calor | ",
+                       numero(valor_energia(ativo, "metano_m3") / 1e6, 1),
+                       " milhões de m³ de CH₄"))
+    ),
+    
+    h3("Quanta energia em cada município"),
+    p(class = "leitura",
+      paste0("São Bernardo do Campo concentra ",
+             numero(100 * valor_energia("São Bernardo do Campo", "incineracao_gwh") /
+                      valor_energia(recorte_abc, "incineracao_gwh")),
+             "% do potencial de incineração porque coleta mais resíduos. Por
+             quilo, é Santo André que tem o maior poder calorífico: ",
+             numero(valor_energia("Santo André", "lhv_mj_kg"), 2), " MJ/kg, contra ",
+             numero(valor_energia("São Bernardo do Campo", "lhv_mj_kg"), 2), ".")),
+    layout_columns(
+      col_widths = breakpoints(sm = 12, lg = 6),
+      grafico_energia("Incineração", "GWh/ano de calor; o traço mostra a faixa conforme a umidade",
+                      "incineracao_gwh", ativo, "incineracao_min_gwh", "incineracao_max_gwh"),
+      grafico_energia("Metano em aterro (preliminar)", "GWh/ano de calor, na mesma escala",
+                      "metano_gwh", ativo)
+    ),
+    p(class = "fonte",
+      "* Composição estimada pela média de Santo André e São Bernardo do Campo,
+      ponderada pela massa coletada. Leia o resultado como ordem de grandeza. As
+      duas rotas são alternativas e não devem ser somadas."),
+    div(class = "aviso",
+        strong("O valor do metano ainda pode mudar. "),
+        paste0("Ele depende de dois parâmetros em definição: a fração de carbono que se
+               decompõe (CODf, 0,5 ou 0,77) e a fração de metano no biogás. Conforme a
+               escolha, o resultado vai de ", numero(min(cenarios)), " a ",
+               numero(max(cenarios)), " GWh/ano (", ativo, ").")),
+    
+    h3("De quais resíduos vem a energia"),
+    p(class = "leitura",
+      paste0("Os plásticos são ", peso("Plásticos", "massa_pct"), " da massa e ",
+             peso("Plásticos", "calor_pct"), " do calor da queima, mas não geram metano.
+             No aterro, a energia vem dos alimentos e verdes (",
+             peso("Alimentos e verdes", "metano_pct"), ") e dos papéis (",
+             peso("Papéis", "metano_pct"), ").")),
+    layout_columns(
+      col_widths = breakpoints(sm = 12, xl = 4),
+      grafico_fracoes("O que há no lixo", "% da massa", "massa_pct", ativo),
+      grafico_fracoes("O que gera calor na queima", "% do calor, antes do desconto da umidade",
+                      "calor_pct", ativo),
+      grafico_fracoes("O que gera metano no aterro", "% do carbono degradável",
+                      "metano_pct", ativo)
+    ),
+    p(class = "fonte",
+      "O traço (–) indica fração que não conta no modelo: vidros, metais e “outros”
+      nas duas rotas, e plásticos no metano. O SINISA não separa resíduos sanitários nem madeira.")
+  )
+}
+
 tela_energia <- tabPanel(
   title = "Potencial Energético",
+  estilo_energia,
   
-  h3("Potencial teórico de recuperação energética"),
-  p("Estimativa por município, para incineração e para geração de metano em aterro."),
-  
-  # input$energia_municipio: use no server para filtrar os dados
-  selectInput("energia_municipio", "Município:",
-              choices = c("Todos", municipios)),
-  
-  quadro("Composição gravimétrica", "Barras empilhadas: % por tipo de resíduo"),
-  p(tags$small(strong("Atenção: "),
-               "a composição de São Caetano do Sul e de Mauá é estimada pela média
-                ponderada, pela massa coletada, de Santo André e São Bernardo do Campo.")),
-  
-  navset_card_tab(
-    title = "Resultados",
-    nav_panel("Incineração",
-              espaco("Gráfico: poder calorífico (LHV) e energia por município")),
-    nav_panel("Metano em aterro",
-              espaco("Gráfico: metano gerado e energia por município")),
-    nav_panel("Comparação",
-              espaco("Gráfico: incineração e metano lado a lado, na mesma unidade"))
+  div(
+    class = "tela-gestao",
+    h2("Quanta energia poderia ser recuperada dos resíduos do ABC?"),
+    p(class = "leitura",
+      "Estimativa para duas rotas: queimar os resíduos ou aproveitar o metano que eles
+      geram no aterro. É o potencial teórico, a energia bruta contida nos resíduos: uma
+      usina real aproveitaria só uma parte dela."),
+    radioButtons("energia_recorte", "Destacar:", choices = c(recorte_abc, municipios),
+                 inline = TRUE),
+    uiOutput("energia_painel"),
+    
+    h3("Tabela síntese"),
+    div(class = "table-responsive", tableOutput("energia_tabela")),
+    h3("Parâmetros usados"),
+    div(class = "table-responsive", tableOutput("energia_parametros")),
+    p(class = "fonte",
+      "Fonte: massa e composição do SINISA 2024. Poder calorífico pelo modelo de Drudi
+      et al. (2019) e metano pelo modelo do IPCC (1996). A umidade foi medida só em
+      Santo André e aplicada aos quatro municípios.")
   )
 )
 
@@ -751,7 +909,34 @@ server <- function(input, output, session) {
     )
   }, align = paste0("l", strrep("r", 12)), width = "100%")
   
-  # Tela 3: Potencial energético. PREENCHER: usando input$energia_municipio
+  # Tela 3: Potencial energético
+  output$energia_painel <- renderUI(painel_energia(input$energia_recorte))
+  
+  output$energia_tabela <- renderTable({
+    r <- c(municipios, recorte_abc)
+    v <- function(coluna, casas = 0) numero(valor_energia(r, coluna), casas)
+    data.frame(
+      "Recorte"                      = nome_energia(r),
+      "RSU (t/ano)"                  = v("massa_rsu_t_ano"),
+      "LHV (MJ/kg)"                  = v("lhv_mj_kg", 2),
+      "Incineração (GWh/ano)"        = v("incineracao_gwh"),
+      "Mínimo (GWh/ano)"             = v("incineracao_min_gwh"),
+      "Máximo (GWh/ano)"             = v("incineracao_max_gwh"),
+      "Metano (milhões de m³/ano)"   = numero(valor_energia(r, "metano_m3") / 1e6, 1),
+      "Metano (GWh/ano), preliminar" = v("metano_gwh"),
+      check.names = FALSE
+    )
+  }, align = "lrrrrrrr", width = "100%")
+  
+  output$energia_parametros <- renderTable({
+    data.frame(
+      "Parâmetro" = energia_par$parametro,
+      "Valor"     = paste(sapply(energia_par$valor, format, decimal.mark = ","),
+                          sub("–", "", energia_par$unidade)),
+      "Origem"    = energia_par$origem,
+      check.names = FALSE
+    )
+  }, align = "lrl", width = "auto")
   
   # Tela 4: Mapa
   output$mapa_abc <- renderLeaflet({
