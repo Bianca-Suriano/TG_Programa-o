@@ -314,34 +314,32 @@ composicao <- bind_rows(
 
 
 # 8. Potencial energético teórico -----------------------------------------
-# Segue as Equações 2 a 6 do texto. É a energia bruta contida nos resíduos, sem
-# eficiência de conversão nem de captura do biogás. As duas rotas são
-# alternativas: não somar uma com a outra.
-#
-# ATENÇÃO, a decidir com a orientação: os dois primeiros valores de metano.
-# - codf: o texto usa 0,5 nos resultados (Tabela 9), mas a Equação 6 com T = 35 °C
-#   dá 0,77. Aqui vale o 0,5 da Tabela 9.
-# - f_ch4: fração de metano no biogás. O método do IPCC (1996) inclui esse fator,
-#   em geral 0,5, mas a Equação 4 do texto não. O valor 1 equivale a não usá-lo.
-# Para mudar, altere só estes valores e rode o script de novo.
+# Segue as Equações 2 a 8 do texto (versão de 28/12/2026). É a energia bruta
+# contida nos resíduos, sem eficiência de conversão nem de captura do biogás. As
+# duas rotas são alternativas: não somar uma com a outra.
+# Para mudar um parâmetro, altere só o valor aqui e rode o script de novo.
 par <- list(
-  codf        = 0.5,
-  f_ch4       = 1,
-  fcm         = 1.0,     # aterro sanitário
   umidade     = 0.4770,  # Drudi et al. (2019), Santo André, média
   umidade_min = 0.3450,
   umidade_max = 0.5746,
+  fcm         = 1.0,     # aterro sanitário, IPCC (1996)
+  codf        = 0.5,     # IPCC (2006)
+  codf_1996   = 0.014 * 35 + 0.28,  # Equação 6 com T = 35 °C: 0,77
+  f_ch4       = 0.5,     # fração de metano no biogás, IPCC (1996)
   pci_ch4     = 35.8,    # MJ/m³
-  densidade_ch4 = 0.716  # kg/m³
+  densidade_ch4 = 0.716, # kg/m³
+  recuperado  = 0,       # t de metano captado por município: sem dados
+  oxidacao    = 0.1,     # na cobertura do aterro, IPCC (2006)
+  gwp_ch4     = 28       # em 100 anos, IPCC (2013)
 )
-codf_eq6 <- 0.014 * 35 + 0.28  # Equação 6 com T = 35 °C
 
 # Coeficientes por fração. As que não estão aqui (vidros, metais e outros) valem
 # zero nos dois modelos. Sanitários e madeira não são separados pelo SINISA.
 coeficientes <- data.frame(
   componente = c("Alimentos e verdes", "Plásticos", "Papéis", "Têxteis"),
-  lhv = c(15.42, 32.68, 8.33, 21.51),  # Equação 2, MJ/kg
-  cod = c(0.15, 0, 0.40, 0.20)         # Equação 5, kg de C/kg de RSD
+  lhv      = c(15.42, 32.68, 8.33, 21.51),  # Equação 2, MJ/kg
+  cod      = c(0.15, 0, 0.40, 0.24),        # Equação 5, IPCC (2006), kg de C/kg
+  cod_1996 = c(0.15, 0, 0.40, 0.40)         # IPCC (1996), só para a sensibilidade
 )
 
 calcular_lhv <- function(calor_seco, umidade) calor_seco * (1 - umidade) - 2.442 * umidade
@@ -350,11 +348,11 @@ gwh <- function(mj) mj / 3.6e6
 contribuicao <- composicao |>
   mutate(componente = as.character(componente)) |>
   left_join(coeficientes, by = "componente") |>
-  mutate(across(c(lhv, cod), \(x) coalesce(x, 0) * pct / 100))
+  mutate(across(c(lhv, cod, cod_1996), \(x) coalesce(x, 0) * pct / 100))
 
 energia_mun <- contribuicao |>
   group_by(recorte = as.character(municipio)) |>
-  summarise(calor_seco = sum(lhv), cod = sum(cod),
+  summarise(calor_seco = sum(lhv), cod = sum(cod), cod_1996 = sum(cod_1996),
             composicao_estimada = any(origem != "Declarada no SINISA")) |>
   left_join(base_abc |> transmute(recorte = unname(municipios_abc[ibge]),
                                   massa_rsu_t_ano = massa_rsu,
@@ -370,7 +368,12 @@ energia_mun <- contribuicao |>
     fracao_depositada    = 1 - recuperada_t_ano / massa_rsu_t_ano,
     l0                   = par$fcm * cod * par$codf * par$f_ch4 * 16 / 12,
     metano_m3            = massa_rsu_t_ano * 1000 * fracao_depositada * l0 / par$densidade_ch4,
-    metano_gwh           = gwh(metano_m3 * par$pci_ch4)
+    metano_gwh           = gwh(metano_m3 * par$pci_ch4),
+    metano_1996_gwh      = metano_gwh * (cod_1996 * par$codf_1996) / (cod * par$codf),
+    # Equações 7 e 8: metano gerado, emitido e em CO2 equivalente (t/ano)
+    ch4_gerado_t         = massa_rsu_t_ano * fracao_depositada * l0,
+    ch4_emitido_t        = (ch4_gerado_t - par$recuperado) * (1 - par$oxidacao),
+    emissao_t_co2e       = ch4_emitido_t * par$gwp_ch4
   )
 
 # Linha do ABC: energias e massas somadas; LHV, COD e L0 como médias pela massa
@@ -382,7 +385,8 @@ energia_abc <- energia_mun |>
     l0 = weighted.mean(l0, massa_rsu_t_ano * fracao_depositada),
     composicao_estimada = TRUE,
     fracao_depositada = weighted.mean(fracao_depositada, massa_rsu_t_ano),
-    across(c(massa_rsu_t_ano, recuperada_t_ano, ends_with("_gwh"), metano_m3), sum)
+    across(c(massa_rsu_t_ano, recuperada_t_ano, ends_with("_gwh"), metano_m3,
+             ch4_gerado_t, ch4_emitido_t, emissao_t_co2e), sum)
   )
 energia <- bind_rows(energia_abc, energia_mun) |>
   mutate(recorte = factor(recorte, levels = ordem[-1])) |>
@@ -390,7 +394,8 @@ energia <- bind_rows(energia_abc, energia_mun) |>
   select(recorte, composicao_estimada, massa_rsu_t_ano, recuperada_t_ano,
          calor_seco, lhv_mj_kg, lhv_min, lhv_max,
          incineracao_gwh, incineracao_min_gwh, incineracao_max_gwh,
-         fracao_depositada, cod, l0, metano_m3, metano_gwh)
+         fracao_depositada, cod, l0, metano_m3, metano_gwh, metano_1996_gwh,
+         ch4_gerado_t, ch4_emitido_t, emissao_t_co2e)
 
 # Quanto cada fração pesa na massa, no calor da queima e no metano (%)
 fracoes <- bind_rows(
@@ -412,25 +417,29 @@ fracoes <- bind_rows(
   ungroup() |>
   arrange(recorte, componente)
 
-# Efeito das duas escolhas em aberto sobre o metano
-cenarios_metano <- crossing(recorte = energia$recorte,
-                            codf = c(0.5, codf_eq6), f_ch4 = c(1, 0.5)) |>
-  left_join(select(energia, recorte, metano_gwh), by = "recorte") |>
-  mutate(adotado    = codf == par$codf & f_ch4 == par$f_ch4,
-         metano_gwh = metano_gwh * codf * f_ch4 / (par$codf * par$f_ch4))
+# Sensibilidade do metano à edição do IPCC
+cenarios_metano <- bind_rows(
+  transmute(energia, recorte, cenario = "IPCC (2006), adotado", codf = par$codf,
+            coef_texteis = 0.24, metano_gwh),
+  transmute(energia, recorte, cenario = "IPCC (1996)", codf = par$codf_1996,
+            coef_texteis = 0.40, metano_gwh = metano_1996_gwh)
+) |>
+  arrange(recorte)
 
 parametros <- data.frame(
   parametro = c("Umidade dos resíduos", "Umidade mínima", "Umidade máxima",
                 "Fator de correção do metano (FCM)", "Fração de COD dissociada (CODf)",
                 "Fração de metano no biogás (F)", "Poder calorífico do metano",
-                "Massa específica do metano"),
+                "Massa específica do metano", "Metano recuperado (R)",
+                "Oxidação na cobertura (OX)", "Potencial de aquecimento do metano (GWP)"),
   valor   = c(100 * par$umidade, 100 * par$umidade_min, 100 * par$umidade_max,
-              par$fcm, par$codf, par$f_ch4, par$pci_ch4, par$densidade_ch4),
-  unidade = c("%", "%", "%", "–", "–", "–", "MJ/m³", "kg/m³"),
+              par$fcm, par$codf, par$f_ch4, par$pci_ch4, par$densidade_ch4,
+              par$recuperado, par$oxidacao, par$gwp_ch4),
+  unidade = c("%", "%", "%", "–", "–", "–", "MJ/m³", "kg/m³", "t/ano", "–", "–"),
   origem  = c(rep("Drudi et al. (2019)", 3), "IPCC (1996), aterro sanitário",
-              "Tabela 9 do texto; a Equação 6 daria 0,77",
-              "Não consta na Equação 4 do texto; o IPCC (1996) usa em geral 0,5",
-              rep("Texto do TG, fonte a confirmar", 2))
+              "IPCC (2006)", "IPCC (1996)",
+              rep("Texto do TG, sem fonte indicada", 2), "Sem dados por município",
+              "IPCC (2006)", "IPCC (2013), 100 anos")
 )
 
 stopifnot(
@@ -529,7 +538,7 @@ mostrar("COMPOSIÇÃO GRAVIMÉTRICA (%)",
           pivot_wider(names_from = municipio, values_from = pct))
 mostrar("POTENCIAL ENERGÉTICO TEÓRICO", energia)
 mostrar("PESO DE CADA FRAÇÃO (%)", fracoes)
-mostrar("METANO CONFORME CODf E F (GWh/ano)", cenarios_metano)
+mostrar("METANO CONFORME A EDIÇÃO DO IPCC (GWh/ano)", cenarios_metano)
 mostrar("CONFERÊNCIA COM O SINISA", conferencia)
 mostrar("MUNICÍPIOS COM MASSA SUSPEITA (não corrigidos)", suspeitos)
 cat("\nTabelas salvas em ", pasta_saida, "\n", sep = "")
