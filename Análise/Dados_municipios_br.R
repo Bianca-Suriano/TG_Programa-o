@@ -13,6 +13,6 @@ anyNA(pop$valor)
 
 
 #salvar
-setwd(r"(C:\Users\bianc\OneDrive - Universidade Federal do ABC\TG_Programação\Análise\resultados_Dados_municipios_br)")
+if (basename(getwd()) == "Análise") setwd("..")
 
-saveRDS(pop,file ="População_por_municipios_IBGE_2022")
+saveRDS(pop, file = "Dados/populacao_municipios_IBGE_2022.rds")

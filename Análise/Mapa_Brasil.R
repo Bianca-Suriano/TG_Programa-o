@@ -1,6 +1,6 @@
 # Contornos dos estados e das regiões do Brasil para o mapa da tela
 # "Gestão do RSU no Brasil". Fonte: IBGE, malha de 2020, pelo pacote geobr.
-# Só precisa rodar de novo se o mapa mudar. Salva brasil.rds na pasta do projeto.
+# Só precisa rodar de novo se o mapa mudar. Salva dados_app/brasil.rds.
 
 # install.packages(c("geobr", "sf"))
 library(geobr)
@@ -31,5 +31,5 @@ brasil_mapa <- list(
   estados = estados[, c("abbrev_state", "name_state")],
   regioes = regioes["name_region"]
 )
-saveRDS(brasil_mapa, "brasil.rds")
-cat("brasil.rds:", round(file.size("brasil.rds") / 1024), "KB\n")
+saveRDS(brasil_mapa, "dados_app/brasil.rds")
+cat("brasil.rds:", round(file.size("dados_app/brasil.rds") / 1024), "KB\n")

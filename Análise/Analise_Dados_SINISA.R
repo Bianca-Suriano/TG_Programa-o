@@ -1,12 +1,11 @@
 # Análise dos dados do SINISA 2024 (resíduos sólidos)
-# TG: Gerenciamento de Resíduos Sólidos Urbanos: panorama do Brasil e estudo de
-# caso no ABC Paulista
+# TG: Gerenciamento de Resíduos Sólidos Urbanos no Brasil e Potencial Teórico de
+# Recuperação Energética: estudo de caso no ABC Paulista
 #
 # O que faz: lê as planilhas do SINISA, corrige um erro de preenchimento, calcula
 # os indicadores do Brasil, das cinco regiões e dos quatro municípios, estima o
 # potencial energético dos quatro municípios e salva as tabelas em
-# Análise/resultados/. O sinisa.rds, que o app lê, fica na pasta do projeto, junto
-# do app.R.
+# Análise/resultados/. O sinisa.rds, que o app lê, fica na pasta dados_app/.
 #
 # Como rodar: abra no RStudio e clique em Source. As colunas são chamadas pelo
 # código oficial do SINISA, por exemplo GTR1028 (massa de RSU coletada).
@@ -448,7 +447,8 @@ parametros <- data.frame(
   unidade = c("%", "%", "%", "–", "–", "–", "MJ/m³", "kg/m³", "t/ano", "–", "–"),
   origem  = c(rep("Drudi et al. (2019)", 3), "IPCC (1996), aterro sanitário",
               "IPCC (2006)", "IPCC (1996)",
-              rep("Texto do TG, sem fonte indicada", 2), "Sem dados por município",
+              "Waldheim e Nilsson (2001)",
+              "UNFCCC (2006); Landim e Azevedo (2008)", "Sem dados por município",
               "IPCC (2006)", "IPCC (2013), 100 anos")
 )
 
@@ -463,7 +463,7 @@ stopifnot(
 
 
 # 9. Unidades de manejo, para o mapa --------------------------------------
-# Aterros e centrais de triagem: SINISA. Ecopontos: arquivos da pasta mapa/,
+# Aterros e centrais de triagem: SINISA. Ecopontos: arquivos de Dados/unidades/,
 # porque o SINISA não os localiza. Nenhum dos quatro municípios declarou unidade
 # de transbordo.
 arquivo_infra <- "SINISA_RESIDUOS_Informacoes_Formulario_Infraestrutura_"
@@ -490,11 +490,11 @@ unidades <- bind_rows(
   mutate(posicao = "Declarada no SINISA")
 
 # Santo André declarou o mesmo ponto, no centro da cidade, para o aterro, as duas
-# cooperativas e a central de entulho. Segundo mapa/aterros_abc.xlsx, todos ficam
+# cooperativas e a central de entulho. Segundo aterros_abc.xlsx, todos ficam
 # no complexo do aterro municipal: usa-se a coordenada do aterro dessa planilha.
 sa <- unidades$ibge == "3547809"
 stopifnot(sum(sa) == 4, n_distinct(unidades$lat[sa], unidades$lon[sa]) == 1)
-aterros <- suppressMessages(read_excel("mapa/aterros_abc.xlsx", sheet = "Coordenadas",
+aterros <- suppressMessages(read_excel("Dados/unidades/aterros_abc.xlsx", sheet = "Coordenadas",
                                        col_names = FALSE, col_types = "text"))
 linha_sa <- which(aterros[[1]] == "SA")
 stopifnot(length(linha_sa) == 1)
@@ -567,7 +567,7 @@ ler_ecopontos <- function(arquivo, municipio) {
 # Estações de Coleta de Santo André, que funcionam como ecopontos (SIGA). O arquivo
 # do SIGA traz o JSON dentro de um texto e com os acentos trocados.
 ler_siga <- function(padrao) {
-  arquivo <- list.files("mapa", padrao, recursive = TRUE, full.names = TRUE)
+  arquivo <- list.files("Dados/SIGA_Santo_Andre", padrao, full.names = TRUE)
   stopifnot(length(arquivo) == 1)
   texto <- jsonlite::fromJSON(paste(readLines(arquivo, encoding = "UTF-8", warn = FALSE),
                                     collapse = ""))
@@ -596,8 +596,8 @@ estacoes <- estacoes |>
 unidades <- bind_rows(
   unidades,
   estacoes,
-  ler_ecopontos("mapa/ecopontos_sbc (1).csv", "São Bernardo do Campo"),
-  ler_ecopontos("mapa/ecopontos_maua.csv", "Mauá")
+  ler_ecopontos("Dados/unidades/ecopontos_sbc.csv", "São Bernardo do Campo"),
+  ler_ecopontos("Dados/unidades/ecopontos_maua.csv", "Mauá")
 )
 stopifnot(!anyNA(unidades[c("nome", "tipo", "lat", "lon")]),
           sum(unidades$tipo == "Ecoponto") == 47)
@@ -665,7 +665,7 @@ for (nome in names(resultados)) salvar(resultados[[nome]], nome)
 # Além das tabelas acima, leva os valores citados nas notas das telas.
 notas <- list(nota_goiania = nota_goiania, nota_sjc = nota_sjc,
               nota_suspeitos = nota_suspeitos)
-saveRDS(lapply(c(resultados, notas), as.data.frame), "sinisa.rds")
+saveRDS(lapply(c(resultados, notas), as.data.frame), "dados_app/sinisa.rds")
 
 mostrar <- function(titulo, tabela) {
   cat("\n", titulo, "\n", sep = "")

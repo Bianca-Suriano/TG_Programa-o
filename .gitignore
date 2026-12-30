@@ -1,0 +1,21 @@
+# Arquivos pessoais do R e do RStudio
+.RData
+.Rhistory
+.Rproj.user/
+.Renviron
+
+# Credenciais e registros de publicação
+rsconnect/
+
+# Texto do TG em elaboração: fica só no computador
+*.docx
+~$*
+
+# Sistema
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Instruções do Claude Code
+CLAUDE.md
+.claude/

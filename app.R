@@ -2,9 +2,9 @@
 # Cinco telas. Procure por "PREENCHER" para achar o que falta.
 #
 # Para publicar:
-# setwd('C:/Users/bianc/OneDrive - Universidade Federal do ABC/TG_Programação')
-# rsconnect::writeManifest(appFiles = c("app.R", "abc.rds", "sinisa.rds", "brasil.rds", "mapa_abc.rds",
-#                                       list.files("imagens", full.names = TRUE)))
+# com a pasta do projeto como diretório de trabalho, rode
+# rsconnect::writeManifest(appFiles = c("app.R", list.files(c("dados_app", "imagens"),
+#                                                           full.names = TRUE)))
 
 # Pacotes ---------------------------------------------------------------
 # install.packages(c("shiny", "bslib", "leaflet", "sf"))
@@ -15,13 +15,13 @@ library(sf)
 
 
 # Dados -----------------------------------------------------------------
-# Limites dos municípios. O abc.rds já está no repositório; para gerá-lo de
-# novo, rode o script gerar_mapa.R.
-abc <- readRDS("abc.rds")
+# Os arquivos que o app lê ficam na pasta dados_app/.
+# Limites dos quatro municípios: IBGE, malha de 2020, pelo pacote geobr.
+abc <- readRDS("dados_app/abc.rds")
 
 # Indicadores calculados por Análise/Analise_Dados_SINISA.R. Nenhum número do
 # SINISA é digitado aqui: para mudar um valor, altere o script e rode de novo.
-dados_sinisa <- readRDS("sinisa.rds")
+dados_sinisa <- readRDS("dados_app/sinisa.rds")
 
 # Valor de um indicador do Brasil, do ABC ou de um município:
 # resumo("Mauá", "seletiva_pct"). As colunas estão em dados_sinisa$indicadores.
@@ -37,7 +37,7 @@ resumo_energia_abc <- with(dados_sinisa$energia_ABC,
                            incineracao_gwh[recorte == "ABC (4 municípios)"])
 
 # Contornos dos estados e regiões, gerados por Análise/Mapa_Brasil.R
-brasil_mapa <- readRDS("brasil.rds")
+brasil_mapa <- readRDS("dados_app/brasil.rds")
 
 # Nome da tela 2, usado também pelo atalho da tela inicial
 titulo_gestao <- "Gestão do RSU no Brasil"
@@ -122,8 +122,8 @@ tela_apresentacao <- tabPanel(
         div(
           img(class = "logo", src = "imagens/Ufabc_logo.png",
               alt = "Universidade Federal do ABC"),
-          h1("Gerenciamento de Resíduos Sólidos Urbanos: panorama do Brasil e
-             estudo de caso no ABC Paulista"),
+          h1("Gerenciamento de Resíduos Sólidos Urbanos no Brasil e Potencial
+             Teórico de Recuperação Energética: estudo de caso no ABC Paulista"),
           p(class = "pergunta",
             "Como o Brasil gerencia seus resíduos, e quanta energia o ABC
             Paulista poderia recuperar dos seus?"),
@@ -747,8 +747,9 @@ tela_energia <- tabPanel(
     div(class = "table-responsive", tableOutput("energia_parametros")),
     p(class = "fonte",
       "Fonte: massa e composição do SINISA 2024. Poder calorífico pelo modelo de Drudi
-      et al. (2019). Metano e emissões pelo método do IPCC (1996; 2006; 2013). A umidade foi medida só em
-      Santo André e aplicada aos quatro municípios.")
+      et al. (2019). Metano e emissões pelo método do IPCC (1996; 2006; 2013), com
+      as propriedades do gás de Waldheim e Nilsson (2001), UNFCCC (2006) e Landim e Azevedo
+      (2008). A umidade foi medida só em Santo André e aplicada aos quatro municípios.")
   )
 )
 
@@ -758,8 +759,8 @@ tela_energia <- tabPanel(
 # Análise/Mapa_ABC.R.
 unidades  <- dados_sinisa$unidades_ABC
 origens   <- dados_sinisa$unidades_origem_ABC
-setores   <- readRDS("mapa_abc.rds")$setores
-centro_sa <- readRDS("mapa_abc.rds")$centro_sa
+setores   <- readRDS("dados_app/mapa_abc.rds")$setores
+centro_sa <- readRDS("dados_app/mapa_abc.rds")$centro_sa
 ecopontos <- table(unidades$municipio[unidades$tipo == "Ecoponto"])
 origem_lara <- origens[origens$unidade == "Aterro Lara", ]
 
@@ -978,16 +979,19 @@ eq <- list(
 fontes_dados <- data.frame(
   "Fonte" = c("SINISA, ano de referência 2024", "IBGE, malha de 2020",
               "SIGA Santo André", "Levantamento das autoras",
-              "Drudi et al. (2019)", "IPCC (1996; 2006; 2013)"),
+              "Drudi et al. (2019)", "IPCC (1996; 2006; 2013)",
+              "Waldheim e Nilsson (2001); UNFCCC (2006); Landim e Azevedo (2008)"),
   "O que fornece" = c(
     "População, massa coletada, coberturas de coleta, recuperação, catadores, destino, composição gravimétrica, aterros e centrais de triagem",
     "Limites dos municípios, estados e regiões, pelo pacote geobr",
     "Estações de Coleta, setores de coleta seletiva e Centro de Tratamento de Resíduos",
     "Endereços e coordenadas dos ecopontos de São Bernardo e Mauá e do aterro de Santo André",
     "Modelo do poder calorífico e umidade dos resíduos",
-    "Método do metano, parâmetros e potencial de aquecimento global"),
+    "Método do metano, parâmetros e potencial de aquecimento global",
+    "Poder calorífico e massa específica do metano"),
   "Onde é usada" = c("Todas as telas", "Mapas", "Mapa", "Mapa",
-                     "Potencial Energético", "Potencial Energético"),
+                     "Potencial Energético", "Potencial Energético",
+                     "Potencial Energético"),
   check.names = FALSE
 )
 
@@ -1281,11 +1285,27 @@ tela_metodologia <- tabPanel(
       tags$li("INTERGOVERNMENTAL PANEL ON CLIMATE CHANGE (IPCC). ",
               tags$b(.noWS = "after", "Climate change 2013"), ": the physical science basis. Cambridge: Cambridge
               University Press, 2013."),
+      tags$li("LANDIM, A. L. P. F.; AZEVEDO, L. P. de. O aproveitamento energético do biogás em
+              aterros sanitários: unindo o inútil ao sustentável. ",
+              tags$b(.noWS = "after", "BNDES Setorial"), ", Rio de Janeiro, n. 27, p. 59-100, mar. 2008. ",
+              a(href = "https://web.bndes.gov.br/bib/jspui/bitstream/1408/2433/1/BS%2027%20O%20aproveitamento%20energ%C3%A9rtico%20do%20biog%C3%A1s_P.pdf",
+                target = "_blank", rel = "noopener", "Artigo em PDF (BNDES)")),
       tags$li("SANTO ANDRÉ (SP). Estações de coleta. In: SANTO ANDRÉ (SP). ",
               tags$b(.noWS = "after", "SIGA Mapa"), ": Sistema de Informações Geográficas Andreense. Santo André:
               Prefeitura Municipal, 2023. ",
               a(href = "https://sigamapa.santoandre.sp.gov.br/",
-                target = "_blank", rel = "noopener", "Página do SIGA Mapa"))
+                target = "_blank", rel = "noopener", "Página do SIGA Mapa")),
+      tags$li("UNITED NATIONS FRAMEWORK CONVENTION ON CLIMATE CHANGE (UNFCCC). ",
+              tags$b(.noWS = "after", "Tool to determine project emissions from flaring gases containing methane"),
+              ". CDM Executive Board, EB 28, Annex 13. Bonn: UNFCCC, 2006. ",
+              a(href = "https://cdm.unfccc.int/Reference/Guidclarif/tools/meth_tool04_v01.pdf",
+                target = "_blank", rel = "noopener", "Documento em PDF (UNFCCC)")),
+      tags$li("WALDHEIM, L.; NILSSON, T. ",
+              tags$b(.noWS = "after", "Heating value of gases from biomass gasification"),
+              ". Nyköping: TPS Termiska Processer, 2001. (Relatório TPS-01/16, preparado para a IEA
+              Bioenergy). ",
+              a(href = "https://task33.ieabioenergy.com/wp-content/uploads/sites/33/2022/06/HeatingValue.pdf",
+                target = "_blank", rel = "noopener", "Relatório em PDF (IEA Bioenergy)"))
     )
   )
 )
