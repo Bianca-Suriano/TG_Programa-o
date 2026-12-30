@@ -4,8 +4,9 @@
 #
 # O que faz: lê as planilhas do SINISA, corrige um erro de preenchimento, calcula
 # os indicadores do Brasil, das cinco regiões e dos quatro municípios, estima o
-# potencial energético dos quatro municípios e salva as tabelas em Análise/resultados/. O sinisa.rds, que o app lê, fica na pasta do
-# projeto, junto do app.R.
+# potencial energético dos quatro municípios e salva as tabelas em
+# Análise/resultados/. O sinisa.rds, que o app lê, fica na pasta do projeto, junto
+# do app.R.
 #
 # Como rodar: abra no RStudio e clique em Source. As colunas são chamadas pelo
 # código oficial do SINISA, por exemplo GTR1028 (massa de RSU coletada).
@@ -110,6 +111,10 @@ suspeitos <- rotas |>
   mutate(razao = massa_rsu / massa_rotas) |>
   filter(massa_rotas > 0, razao > 5) |>
   select(ibge, municipio, massa_rsu, massa_rotas, razao)
+nota_suspeitos <- data.frame(
+  n = nrow(suspeitos),
+  pct_brasil = 100 * sum(suspeitos$massa_rsu) / sum(base$massa_rsu, na.rm = TRUE)
+)
 
 
 # 4. Indicadores ----------------------------------------------------------
@@ -426,6 +431,11 @@ cenarios_metano <- bind_rows(
 ) |>
   arrange(recorte)
 
+# Coeficientes de todas as frações, para a tela Metodologia e Dados
+tabela_coeficientes <- data.frame(componente = unname(componentes)) |>
+  left_join(coeficientes, by = "componente") |>
+  mutate(across(c(lhv, cod, cod_1996), \(x) coalesce(x, 0)))
+
 parametros <- data.frame(
   parametro = c("Umidade dos resíduos", "Umidade mínima", "Umidade máxima",
                 "Fator de correção do metano (FCM)", "Fração de COD dissociada (CODf)",
@@ -646,13 +656,15 @@ resultados <- list(indicadores = indicadores, destino = destino,
                    energia_ABC = energia, energia_fracoes_ABC = fracoes,
                    energia_cenarios_metano_ABC = cenarios_metano,
                    energia_parametros_ABC = parametros,
+                   energia_coeficientes_ABC = tabela_coeficientes,
                    unidades_ABC = unidades,
                    unidades_origem_ABC = unidades_origem)
 for (nome in names(resultados)) salvar(resultados[[nome]], nome)
 
 # Todos os números que o app mostra saem deste arquivo, lido com readRDS().
 # Além das tabelas acima, leva os valores citados nas notas das telas.
-notas <- list(nota_goiania = nota_goiania, nota_sjc = nota_sjc)
+notas <- list(nota_goiania = nota_goiania, nota_sjc = nota_sjc,
+              nota_suspeitos = nota_suspeitos)
 saveRDS(lapply(c(resultados, notas), as.data.frame), "sinisa.rds")
 
 mostrar <- function(titulo, tabela) {

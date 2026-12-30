@@ -1,5 +1,5 @@
 # Painel do TG: Gerenciamento de Resíduos Sólidos no ABC Paulista
-# Casca das 5 telas. Procure por "PREENCHER" para achar o que falta.
+# Cinco telas. Procure por "PREENCHER" para achar o que falta.
 #
 # Para publicar:
 # setwd('C:/Users/bianc/OneDrive - Universidade Federal do ABC/TG_Programação')
@@ -49,18 +49,6 @@ municipios <- c("Santo André", "São Bernardo do Campo",
 addResourcePath("imagens", "imagens")
 
 # Funções de apoio ------------------------------------------------------
-# Quadro vazio que marca o lugar de um gráfico ou tabela.
-# Quando o conteúdo ficar pronto, troque espaco(...) por plotOutput("id"),
-# tableOutput("id") etc. e crie o render correspondente no server.
-espaco <- function(texto, altura = 260) {
-  div(
-    style = paste0("min-height:", altura, "px; display:flex; align-items:center;",
-                   "justify-content:center; text-align:center; padding:1rem;",
-                   "border:2px dashed #9db8a2; border-radius:8px; color:#4c6650;"),
-    texto
-  )
-}
-
 # Número no padrão brasileiro: 857841.2 vira "857.841"
 numero <- function(x, casas = 0) {
   formatC(x, format = "f", digits = casas, big.mark = ".", decimal.mark = ",")
@@ -638,6 +626,17 @@ grafico_fracoes <- function(titulo, unidade, coluna, ativo) {
   )
 }
 
+# Parâmetros dos modelos, mostrados aqui e na tela Metodologia e Dados
+tabela_parametros <- function() {
+  data.frame(
+    "Parâmetro" = energia_par$parametro,
+    "Valor"     = paste(sapply(energia_par$valor, format, decimal.mark = ","),
+                        sub("–", "", energia_par$unidade)),
+    "Origem"    = energia_par$origem,
+    check.names = FALSE
+  )
+}
+
 painel_energia <- function(ativo) {
   v <- function(coluna, casas = 0) numero(valor_energia(ativo, coluna), casas)
   peso <- function(componente, coluna) {
@@ -933,26 +932,361 @@ tela_mapa <- tabPanel(
 
 
 # Tela 5: Metodologia e dados -------------------------------------------
+# As equações seguem a numeração do texto do TG. São escritas em MathML, que o
+# navegador desenha sozinho, sem pacote nem internet.
+equacao <- function(numero, mathml) {
+  div(class = "equacao",
+      HTML(paste0("<math display='block'>", mathml, "</math>")),
+      span(class = "eq-numero", paste0("(", numero, ")")))
+}
+# Lista dos símbolos: simbolos("M" = "massa coletada (t/ano)", ...)
+simbolos <- function(...) {
+  itens <- list(...)
+  tags$dl(class = "simbolos", lapply(names(itens), function(s) {
+    div(tags$dt(HTML(s)), tags$dd(itens[[s]]))
+  }))
+}
+
+eq <- list(
+  composicao = "<msub><mi>G</mi><mi>j</mi></msub><mo>=</mo>
+    <mfrac><mrow><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>M</mi><mi>i</mi></msub>
+    <mo>×</mo><msub><mi>G</mi><mrow><mi>j</mi><mo>,</mo><mi>i</mi></mrow></msub></mrow>
+    <mrow><munder><mo>∑</mo><mi>i</mi></munder><msub><mi>M</mi><mi>i</mi></msub></mrow></mfrac>",
+  lhv = "<mi>LHV</mi><mo>=</mo><mo>(</mo><mn>15,42</mn><mi>Or</mi><mo>+</mo><mn>19,14</mn><mi>S</mi>
+    <mo>+</mo><mn>32,68</mn><mi>Pl</mi><mo>+</mo><mn>8,33</mn><mi>Pa</mi><mo>+</mo><mn>21,51</mn>
+    <mi>T</mi><mo>)</mo><mo>×</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>W</mi><mo>)</mo><mo>−</mo>
+    <mn>2,442</mn><mi>W</mi>",
+  incineracao = "<mi>E</mi><mo>=</mo><mfrac><mrow><mi>M</mi><mo>×</mo><mi>LHV</mi></mrow>
+    <mn>3.600</mn></mfrac>",
+  metano = "<msub><mi>Q</mi><mtext>CH₄</mtext></msub><mo>=</mo><mfrac><mrow><mi>M</mi><mo>×</mo>
+    <msub><mi>RSD</mi><mi>f</mi></msub><mo>×</mo><msub><mi>L</mi><mn>0</mn></msub></mrow>
+    <msub><mi>ρ</mi><mtext>CH₄</mtext></msub></mfrac>",
+  l0 = "<msub><mi>L</mi><mn>0</mn></msub><mo>=</mo><mi>FCM</mi><mo>×</mo><mi>COD</mi><mo>×</mo>
+    <msub><mi>COD</mi><mi>f</mi></msub><mo>×</mo><mi>F</mi><mo>×</mo>
+    <mfrac><mn>16</mn><mn>12</mn></mfrac>",
+  cod = "<mi>COD</mi><mo>=</mo><mn>0,40</mn><mi>A</mi><mo>+</mo><mn>0,20</mn><mi>B</mi><mo>+</mo>
+    <mn>0,15</mn><mi>C</mi><mo>+</mo><mn>0,24</mn><mi>D</mi><mo>+</mo><mn>0,43</mn><mi>E</mi>",
+  codf = "<msub><mi>COD</mi><mi>f</mi></msub><mo>=</mo><mn>0,014</mn><mi>T</mi><mo>+</mo>
+    <mn>0,28</mn>",
+  emissao = "<msub><mi>E</mi><mi>m</mi></msub><mo>=</mo><mo>(</mo><mi>M</mi><mo>×</mo>
+    <msub><mi>RSD</mi><mi>f</mi></msub><mo>×</mo><msub><mi>L</mi><mn>0</mn></msub><mo>−</mo>
+    <mi>R</mi><mo>)</mo><mo>×</mo><mo>(</mo><mn>1</mn><mo>−</mo><mi>OX</mi><mo>)</mo>",
+  co2e = "<msub><mi>E</mi><mtext>CO₂e</mtext></msub><mo>=</mo><msub><mi>E</mi><mi>m</mi></msub>
+    <mo>×</mo><msub><mi>GWP</mi><mtext>CH₄</mtext></msub>"
+)
+
+fontes_dados <- data.frame(
+  "Fonte" = c("SINISA, ano de referência 2024", "IBGE, malha de 2020",
+              "SIGA Santo André", "Levantamento das autoras",
+              "Drudi et al. (2019)", "IPCC (1996; 2006; 2013)"),
+  "O que fornece" = c(
+    "População, massa coletada, coberturas de coleta, recuperação, catadores, destino, composição gravimétrica, aterros e centrais de triagem",
+    "Limites dos municípios, estados e regiões, pelo pacote geobr",
+    "Estações de Coleta, setores de coleta seletiva e Centro de Tratamento de Resíduos",
+    "Endereços e coordenadas dos ecopontos de São Bernardo e Mauá e do aterro de Santo André",
+    "Modelo do poder calorífico e umidade dos resíduos",
+    "Método do metano, parâmetros e potencial de aquecimento global"),
+  "Onde é usada" = c("Todas as telas", "Mapas", "Mapa", "Mapa",
+                     "Potencial Energético", "Potencial Energético"),
+  check.names = FALSE
+)
+
+# Como cada indicador é calculado, com os códigos oficiais do SINISA
+formulas_indicadores <- data.frame(
+  "Indicador" = c("Massa de RSU coletada", "Massa por habitante", "População com coleta",
+                  "População com coleta seletiva", "Massa recuperada",
+                  "Catadores por 100 mil habitantes", "Disposição final"),
+  "Cálculo" = c("Soma das massas domiciliar e de limpeza urbana, em t/ano",
+                "Massa coletada × 1.000 ÷ população ÷ 365 dias",
+                "População atendida ÷ população total",
+                "População atendida ÷ população total",
+                "Recicláveis e orgânicos recuperados ÷ massa coletada",
+                "Catadores em cooperativas ÷ população × 100 mil",
+                "Massa por tipo de local ÷ massa enviada a aterros e lixões"),
+  "Códigos do SINISA" = c("GTR1028", "GTR1028, DFE0001", "GTR0201, DFE0001",
+                          "GTR0205, DFE0001", "GTR1029, GTR1028", "GTR1310, DFE0001",
+                          "GTR1008, GTR1011"),
+  check.names = FALSE
+)
+
+# Tabelas oferecidas para baixar: nome em sinisa.rds e descrição
+tabelas_baixar <- list(
+  "Brasil, regiões e estados" = c(
+    indicadores              = "Indicadores do Brasil e do ABC Paulista",
+    indicadores_regioes      = "Indicadores por região",
+    indicadores_uf           = "Indicadores por estado",
+    municipios_uf            = "Municípios que responderam, por estado",
+    destino                  = "Primeiro destino da massa coletada, Brasil e ABC",
+    destino_regioes          = "Primeiro destino da massa coletada, por região",
+    disposicao_final         = "Disposição final, Brasil e ABC",
+    disposicao_final_regioes = "Disposição final, por região"),
+  "ABC Paulista" = c(
+    composicao_ABC              = "Composição gravimétrica",
+    energia_ABC                 = "Potencial energético e emissões",
+    energia_fracoes_ABC         = "Peso de cada fração na energia",
+    energia_cenarios_metano_ABC = "Metano com os parâmetros de 1996 e de 2006",
+    energia_parametros_ABC      = "Parâmetros dos modelos",
+    energia_coeficientes_ABC    = "Coeficientes por fração",
+    unidades_ABC                = "Unidades de manejo, com coordenadas",
+    unidades_origem_ABC         = "Massa recebida, por município de origem",
+    conferencia_ABC             = "Conferência com o SINISA")
+)
+
+estilo_metodologia <- tags$style(HTML("
+  .etapas { display:grid; grid-template-columns:repeat(auto-fit, minmax(15rem, 1fr));
+            gap:1rem; padding:0; margin:1rem 0 0; list-style:none; counter-reset:etapa; }
+  .etapas li { background:#fff; border:1px solid #cddbd0; border-radius:10px;
+               padding:1rem 1.25rem; counter-increment:etapa; }
+  .etapas b { display:block; margin-bottom:.35rem; }
+  .etapas b::before { content:counter(etapa) '. '; }
+  .tela-metodo td, .tela-metodo td:nth-child(-n+2) { white-space:normal; }
+  .tela-metodo table { font-size:.88rem; }
+  .tela-metodo .accordion { max-width:62rem; }
+  .tela-metodo .accordion-button { font-weight:600; color:#1b3a1f; background:#fff; }
+  .tela-metodo .accordion-button:not(.collapsed) { background:#e4eee6; }
+  .tela-metodo .accordion-body { background:#fff; color:#1b3a1f; }
+  .equacao { display:flex; align-items:center; gap:1rem; margin:1rem 0; padding:.75rem 1rem;
+             background:#f0f4f1; border-radius:8px; }
+  .equacao math { flex:1; font-size:1.15rem; overflow-x:auto; overflow-y:hidden;
+                  padding:.25rem 0; }
+  .eq-numero { color:#4c6650; }
+  .simbolos { font-size:.9rem; margin-bottom:1.25rem; }
+  .simbolos div { display:flex; gap:.75rem; }
+  .simbolos dt { flex:0 0 3.5rem; }
+  .simbolos dd { margin:0; }
+  .tela-metodo .limites li, .tela-metodo .referencias li { margin-bottom:.6rem; }
+  .tela-metodo .limites, .tela-metodo .referencias { max-width:55rem; padding-left:1.25rem; }
+  .baixar { background:#fff; border:1px solid #cddbd0; border-radius:10px;
+            padding:1rem 1.25rem; height:100%; }
+  .baixar h4 { font-size:1rem; font-weight:700; }
+  .baixar a.shiny-download-link { display:block; padding:.35rem 0; color:#1f5c31; }
+  .tela-metodo .referencias a { color:#1f5c31; overflow-wrap:anywhere; }
+"))
+
+# Exemplo de conta completa, com os valores de um município
+exemplo <- "Santo André"
+ex <- function(coluna, casas = 0) numero(valor_energia(exemplo, coluna), casas)
+fracao_abc <- function(fracao) {
+  with(energia_fracoes, massa_pct[recorte == recorte_abc & componente == fracao])
+}
+conferencia   <- dados_sinisa$conferencia_ABC
+nota_suspeitos <- dados_sinisa$nota_suspeitos
+resposta_ne   <- subset(regioes_ind, recorte == "Nordeste")
+
 tela_metodologia <- tabPanel(
   title = "Metodologia e Dados",
+  estilo_metodologia,
   
-  h3("Metodologia e dados"),
-  accordion(
-    open = "Fontes de dados",
-    accordion_panel("Fontes de dados",
-                    # PREENCHER: demais fontes
-                    tags$ul(
-                      tags$li("SINISA 2024: planilhas de resíduos sólidos"),
-                      tags$li("IBGE, via pacote geobr: limites municipais de 2020")
-                    )),
-    accordion_panel("Equações",
-                    espaco("Equações do LHV, da incineração e do metano", 120)),
-    accordion_panel("Premissas e parâmetros",
-                    espaco("Tabela: parâmetro, valor, unidade e referência", 120)),
-    accordion_panel("Limitações",
-                    espaco("Lacunas do SINISA, composição estimada, potencial teórico", 120)),
-    accordion_panel("Download dos dados",
-                    espaco("Botões para baixar as tabelas em CSV", 120))
+  div(
+    class = "tela-gestao tela-metodo",
+    h2("De onde vêm os dados e como os resultados foram calculados?"),
+    p(class = "leitura",
+      "Pesquisa quantitativa e descritiva, feita só com dados secundários e literatura.
+      Os resultados são calculados a partir das planilhas do SINISA por um script em R,
+      que pode ser rodado de novo."),
+    tags$ol(
+      class = "etapas",
+      tags$li(tags$b("Dados"), "Leitura e conferência das planilhas, cálculo dos indicadores
+              e definição da composição dos resíduos."),
+      tags$li(tags$b("Potencial energético"), "Poder calorífico, geração de metano e emissões
+              em cada um dos quatro municípios."),
+      tags$li(tags$b("Mapas e painel"), "Localização das unidades e montagem deste painel em
+              R, com Shiny, leaflet e sf."),
+      tags$li(tags$b("Análise"), "Comparação dos municípios entre si e com o
+              cenário nacional.")
+    ),
+    
+    h3("Fontes de dados"),
+    div(class = "table-responsive", tableOutput("metodo_fontes")),
+    
+    h3("Como cada resultado foi calculado"),
+    p(class = "leitura", "As equações têm a mesma numeração do texto do trabalho."),
+    accordion(
+      open = "Indicadores de gestão",
+      accordion_panel(
+        "Indicadores de gestão",
+        div(class = "table-responsive", tableOutput("metodo_indicadores")),
+        tags$ul(
+          tags$li("Os resultados do Brasil e das regiões são a soma dos municípios que
+                  responderam, e não uma estimativa para o total."),
+          tags$li("Os percentuais são calculados sobre os totais de cada recorte, e não pela
+                  média dos percentuais municipais."),
+          tags$li(paste0("A massa de São José dos Campos (SP) foi corrigida de ",
+                         numero(nota_sjc$declarada_t), " para ", numero(nota_sjc$corrigida_t, 1),
+                         " t, valor obtido das rotas de coleta do próprio município.")),
+          tags$li("A disposição final não inclui o que vai para transbordo, porque a planilha
+                  não informa para onde essa massa segue.")
+        )
+      ),
+      accordion_panel(
+        "Composição dos resíduos",
+        p("Santo André e São Bernardo do Campo declararam estudo próprio. São Caetano do Sul e
+          Mauá não têm estudo e receberam a média dos dois, ponderada pela massa coletada:"),
+        equacao(1, eq$composicao),
+        simbolos("<i>G<sub>j</sub></i>" = "percentual estimado da fração j (%)",
+                 "<i>G<sub>j,i</sub></i>" = "percentual da fração j no município i, que tem estudo (%)",
+                 "<i>M<sub>i</sub></i>" = "massa de RSU coletada no município i (t/ano)"),
+        div(class = "table-responsive", tableOutput("metodo_composicao")),
+        p(class = "fonte", "* Composição estimada. Valores em % da massa.")
+      ),
+      accordion_panel(
+        "Incineração",
+        p("O poder calorífico inferior (LHV) vem do modelo de Drudi et al. (2019):"),
+        equacao(2, eq$lhv),
+        simbolos("<i>LHV</i>" = "poder calorífico inferior, em base úmida (MJ/kg)",
+                 "<i>Or</i>" = "alimentos e verdes (fração da massa)",
+                 "<i>S</i>" = "resíduos sanitários: zero, porque o SINISA não os separa",
+                 "<i>Pl</i>, <i>Pa</i>, <i>T</i>" = "plásticos, papéis e têxteis (fração da massa)",
+                 "<i>W</i>" = "umidade (fração da massa, em base úmida)"),
+        p("A energia anual é a massa coletada vezes o poder calorífico. Com M em t/ano, a
+          divisão por 3.600 leva a GWh/ano:"),
+        div(class = "equacao", HTML(paste0("<math display='block'>", eq$incineracao, "</math>"))),
+        p(strong(paste0("Exemplo, ", exemplo, ": ")),
+          paste0(ex("massa_rsu_t_ano"), " t/ano × ", ex("lhv_mj_kg", 2), " MJ/kg ÷ 3.600 = ",
+                 ex("incineracao_gwh"), " GWh/ano."))
+      ),
+      accordion_panel(
+        "Metano em aterro",
+        p("Balanço de massa do IPCC (1996), com parâmetros de 2006. No lugar da população vezes
+          a taxa de geração, usa-se a massa coletada declarada no SINISA:"),
+        equacao(3, eq$metano),
+        simbolos("<i>Q</i><sub>CH₄</sub>" = "metano gerado (m³/ano)",
+                 "<i>M</i>" = "massa de RSU coletada (kg/ano)",
+                 "<i>RSD<sub>f</sub></i>" = "fração que vai para o aterro: o coletado menos o recuperado",
+                 "<i>L</i><sub>0</sub>" = "potencial de geração de metano (kg de CH₄/kg)",
+                 "<i>ρ</i><sub>CH₄</sub>" = "massa específica do metano (kg/m³)"),
+        equacao(4, eq$l0),
+        simbolos("<i>FCM</i>" = "fator de correção do metano",
+                 "<i>COD</i>" = "carbono orgânico degradável (kg de C/kg)",
+                 "<i>COD<sub>f</sub></i>" = "fração do COD que se decompõe",
+                 "<i>F</i>" = "fração de metano no biogás"),
+        equacao(5, eq$cod),
+        simbolos("<i>A</i>" = "papéis (fração da massa)",
+                 "<i>B</i>" = "parques e jardins: já contidos em alimentos e verdes",
+                 "<i>C</i>" = "alimentos e verdes",
+                 "<i>D</i>" = "têxteis",
+                 "<i>E</i>" = "madeira: zero, porque está dentro de “outros” no SINISA"),
+        equacao(6, eq$codf),
+        p("A Equação 6, do IPCC (1996), fica só como referência: a 35 °C daria 0,77. O cálculo
+          usa 0,5, recomendado pelo IPCC (2006) para aterros."),
+        p(strong(paste0("Exemplo, ", exemplo, ": ")),
+          paste0("o COD é ", ex("cod", 3), " e o L₀ é ", ex("l0", 4), " kg de CH₄ por kg. Com ",
+                 numero(100 * valor_energia(exemplo, "fracao_depositada"), 1),
+                 "% da massa no aterro, são ",
+                 numero(valor_energia(exemplo, "metano_m3") / 1e6, 1),
+                 " milhões de m³ de metano por ano, ou ", ex("metano_gwh"), " GWh/ano de calor."))
+      ),
+      accordion_panel(
+        "Emissão de gases de efeito estufa",
+        p("Do metano gerado descontam-se o que é captado e o que se oxida na cobertura do
+          aterro. O resultado é convertido em CO₂ equivalente:"),
+        equacao(7, eq$emissao),
+        equacao(8, eq$co2e),
+        simbolos("<i>E<sub>m</sub></i>" = "metano emitido (t/ano)",
+                 "<i>R</i>" = "metano captado (t/ano): zero, por falta de dados por município",
+                 "<i>OX</i>" = "fração oxidada na cobertura do aterro",
+                 "<i>GWP</i>" = "potencial de aquecimento global do metano em 100 anos"),
+        p("O CO₂ biogênico da decomposição não é contado, conforme o IPCC (1996).")
+      ),
+      accordion_panel(
+        "Parâmetros e coeficientes",
+        div(class = "table-responsive", tableOutput("metodo_parametros")),
+        p(strong("Coeficientes por fração de resíduo")),
+        div(class = "table-responsive", tableOutput("metodo_coeficientes")),
+        p(class = "fonte", "O traço (–) indica fração que não conta no modelo.")
+      )
+    ),
+    
+    h3("Os cálculos conferem com o SINISA?"),
+    p(class = "leitura",
+      paste0("Sim. Dos ", nrow(conferencia), " indicadores dos quatro municípios publicados pelo
+             SINISA, ", sum(conferencia$confere), " coincidem com os calculados aqui, com
+             diferença de até 0,01, que é efeito de arredondamento.")),
+    div(class = "table-responsive", tableOutput("metodo_conferencia")),
+    p(class = "fonte", "Em cada célula: calculado | publicado pelo SINISA."),
+    
+    h3("Limitações"),
+    tags$ul(
+      class = "limites",
+      tags$li(strong("Dados declarados. "),
+              paste0("O SINISA depende do que cada município informa, e ",
+                     numero(resposta_brasil$total_municipios - resposta_brasil$n_municipios),
+                     " não responderam. A resposta foi menor no Nordeste (",
+                     numero(resposta_ne$resposta_pct, 1), "% dos municípios).")),
+      tags$li(strong("Erros na fonte. "),
+              paste0("Só São José dos Campos foi corrigida. Outros ", nota_suspeitos$n,
+                     " municípios declaram massa mais de cinco vezes maior que a de suas rotas,
+                     mas somam ", numero(nota_suspeitos$pct_brasil, 2), "% do total do país.
+                     Goiânia declara ", numero(dados_sinisa$nota_goiania$goiania_kg, 1),
+                     " kg/hab/dia e eleva a média do Centro-Oeste.")),
+      tags$li(strong("Composição estimada. "),
+              "São Caetano do Sul e Mauá usam a média dos vizinhos. Leia os resultados deles como
+              ordem de grandeza."),
+      tags$li(strong("Fração “outros”. "),
+              paste0("Ela é ", numero(fracao_abc("Outros"), 1), "% da massa nos quatro municípios e
+                     entra como zero nos dois modelos, embora possa conter madeira e resíduos
+                     sanitários. O potencial pode estar subestimado.")),
+      tags$li(strong("Umidade. "),
+              paste0("Foi medida só em Santo André, em 2015 e 2016. Entre o valor mínimo e o máximo
+                     medidos, a incineração nos quatro municípios vai de ",
+                     numero(valor_energia(recorte_abc, "incineracao_min_gwh")), " a ",
+                     numero(valor_energia(recorte_abc, "incineracao_max_gwh")), " GWh/ano.")),
+      tags$li(strong("Potencial teórico. "),
+              "É a energia bruta dos resíduos, sem eficiência de conversão nem de captura do gás.
+              As duas rotas são alternativas e não devem ser somadas."),
+      tags$li(strong("Metano no tempo. "),
+              "O método conta em um só ano o gás que seria liberado ao longo de décadas. Para
+              inventários anuais, o IPCC (2006) recomenda o modelo de decaimento de primeira
+              ordem."),
+      tags$li(strong("Posição das unidades. "),
+              paste0(sum(grepl("^Aproximada", unidades$posicao)), " das ", nrow(unidades),
+                     " unidades do mapa têm posição aproximada, indicada ao clicar nelas."))
+    ),
+    
+    h3("Baixar os dados"),
+    p(class = "leitura",
+      "Arquivos CSV, com vírgula decimal, que abrem direto no Excel em português."),
+    layout_columns(
+      col_widths = breakpoints(sm = 12, lg = 6),
+      !!!lapply(names(tabelas_baixar), function(grupo) {
+        div(class = "baixar", h4(grupo),
+            lapply(names(tabelas_baixar[[grupo]]), function(nome) {
+              downloadLink(paste0("baixar_", nome),
+                           tagList(icon("download"), tabelas_baixar[[grupo]][[nome]]))
+            }))
+      })
+    ),
+    
+    h3("Referências"),
+    tags$ul(
+      class = "referencias",
+      tags$li("BRASIL. Ministério das Cidades. Secretaria Nacional de Saneamento Ambiental. ",
+              tags$b(.noWS = "after", "Relatório dos serviços de limpeza urbana e manejo de resíduos sólidos"),
+              ": SINISA 2025, ano de referência 2024. Brasília, DF: Ministério das Cidades, 2025. ",
+              a(href = "https://www.gov.br/cidades/pt-br/acesso-a-informacao/acoes-e-programas/saneamento/sinisa/resultados-sinisa",
+                target = "_blank", rel = "noopener", "Página do SINISA")),
+      tags$li("DRUDI, K. et al. Statistical model for heating value of municipal solid waste in
+              Brazil based on gravimetric composition. ", tags$b(.noWS = "after", "Waste Management"),
+              ", v. 87, p. 782-790, 2019."),
+      tags$li("INTERGOVERNMENTAL PANEL ON CLIMATE CHANGE (IPCC). ",
+              tags$b(.noWS = "after", "Guidelines for national greenhouse gas inventories"),
+              ": reference manual. Genebra: IPCC, 1996. v. 3. ",
+              a(href = "https://www.ipcc-nggip.iges.or.jp/public/gl/invs6.html",
+                target = "_blank", rel = "noopener", "Página do IPCC (1996)")),
+      tags$li("INTERGOVERNMENTAL PANEL ON CLIMATE CHANGE (IPCC). ",
+              tags$b(.noWS = "after", "2006 IPCC guidelines for national greenhouse gas inventories"),
+              ": waste. Hayama: IGES, 2006. v. 5. ",
+              a(href = "https://www.ipcc-nggip.iges.or.jp/public/2006gl/vol5.html",
+                target = "_blank", rel = "noopener", "Página do IPCC (2006)")),
+      tags$li("INTERGOVERNMENTAL PANEL ON CLIMATE CHANGE (IPCC). ",
+              tags$b(.noWS = "after", "Climate change 2013"), ": the physical science basis. Cambridge: Cambridge
+              University Press, 2013."),
+      tags$li("SANTO ANDRÉ (SP). Estações de coleta. In: SANTO ANDRÉ (SP). ",
+              tags$b(.noWS = "after", "SIGA Mapa"), ": Sistema de Informações Geográficas Andreense. Santo André:
+              Prefeitura Municipal, 2023. ",
+              a(href = "https://sigamapa.santoandre.sp.gov.br/",
+                target = "_blank", rel = "noopener", "Página do SIGA Mapa"))
+    )
   )
 )
 
@@ -1098,15 +1432,7 @@ server <- function(input, output, session) {
     )
   }, align = "lrrrrrrrr", width = "100%")
   
-  output$energia_parametros <- renderTable({
-    data.frame(
-      "Parâmetro" = energia_par$parametro,
-      "Valor"     = paste(sapply(energia_par$valor, format, decimal.mark = ","),
-                          sub("–", "", energia_par$unidade)),
-      "Origem"    = energia_par$origem,
-      check.names = FALSE
-    )
-  }, align = "lrl", width = "auto")
+  output$energia_parametros <- renderTable(tabela_parametros(), align = "lrl", width = "auto")
   
   # Tela 4: Mapa
   output$mapa_abc <- renderLeaflet({
@@ -1182,6 +1508,57 @@ server <- function(input, output, session) {
     data.frame("Unidade" = u$nome, "Município" = u$municipio, "Tipo" = sub(" .*", "", u$tipo),
                "Recebido (t/ano)" = numero(u$recebido_t_ano), check.names = FALSE)
   }, align = "lllr", width = "100%")
+  
+  # Tela 5: Metodologia e dados
+  output$metodo_fontes      <- renderTable(fontes_dados, align = "lll", width = "100%")
+  output$metodo_indicadores <- renderTable(formulas_indicadores, align = "lll", width = "100%")
+  output$metodo_parametros  <- renderTable(tabela_parametros(), align = "lrl", width = "auto")
+  
+  output$metodo_composicao <- renderTable({
+    comp <- dados_sinisa$composicao_ABC
+    tabela <- data.frame("Fração" = levels(comp$componente), check.names = FALSE)
+    for (m in municipios) {
+      linhas <- comp[comp$municipio == m, ]
+      tabela[[nome_energia(m)]] <- numero(linhas$pct[match(tabela[[1]], linhas$componente)], 1)
+    }
+    tabela
+  }, align = "lrrrr", width = "100%")
+  
+  output$metodo_coeficientes <- renderTable({
+    x <- dados_sinisa$energia_coeficientes_ABC
+    ou_traco <- function(v) ifelse(v == 0, "–", numero(v, 2))
+    data.frame("Fração" = x$componente,
+               "LHV (MJ/kg), Drudi et al. (2019)"  = ou_traco(x$lhv),
+               "COD (kg de C/kg), IPCC (2006)"     = ou_traco(x$cod),
+               "COD, IPCC (1996), só comparação"   = ou_traco(x$cod_1996),
+               check.names = FALSE)
+  }, align = "lrrr", width = "100%")
+  
+  output$metodo_conferencia <- renderTable({
+    nomes <- c(massa_kg_hab_dia = "Massa (kg/hab/dia)", coleta_pct = "Coleta (%)",
+               seletiva_pct = "Coleta seletiva (%)", recuperacao_pct = "Recuperado (%)")
+    tabela <- data.frame("Município" = municipios, check.names = FALSE)
+    for (n in names(nomes)) {
+      x <- conferencia[conferencia$indicador == n, ]
+      x <- x[match(municipios, x$recorte), ]
+      tabela[[nomes[[n]]]] <- paste(numero(x$calculado, 2), "|", numero(x$sinisa, 2))
+    }
+    tabela
+  }, align = "lrrrr", width = "100%")
+  
+  # Um botão por tabela, no mesmo formato dos CSV de Análise/resultados/
+  lapply(unlist(lapply(tabelas_baixar, names)), function(nome) {
+    output[[paste0("baixar_", nome)]] <- downloadHandler(
+      filename = paste0(nome, ".csv"),
+      content = function(arquivo) {
+        con <- file(arquivo, "w", encoding = "UTF-8")
+        on.exit(close(con))
+        cat("\ufeff", file = con)  # faz o Excel reconhecer os acentos
+        write.csv2(dados_sinisa[[nome]], con, row.names = FALSE)
+      },
+      contentType = "text/csv"
+    )
+  })
 }
 
 
