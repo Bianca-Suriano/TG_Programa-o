@@ -3,7 +3,7 @@
 #
 # Para publicar:
 # setwd('C:/Users/bianc/OneDrive - Universidade Federal do ABC/TG_Programação')
-# rsconnect::writeManifest(appFiles = c("app.R", "abc.rds", "sinisa.rds", "brasil.rds",
+# rsconnect::writeManifest(appFiles = c("app.R", "abc.rds", "sinisa.rds", "brasil.rds", "mapa_abc.rds",
 #                                       list.files("imagens", full.names = TRUE)))
 
 # Pacotes ---------------------------------------------------------------
@@ -47,20 +47,6 @@ municipios <- c("Santo André", "São Bernardo do Campo",
 
 # Fotos e logo ficam na pasta imagens/
 addResourcePath("imagens", "imagens")
-
-# PREENCHER: unidades do mapa, uma linha por unidade.
-# tipo deve ser "Disposição final", "Transbordo" ou "Tratamento".
-unidades <- data.frame(
-  nome      = character(),
-  tipo      = character(),
-  municipio = character(),   # município(s) que usam a unidade
-  lat       = numeric(),
-  lon       = numeric()
-)
-
-tipos_unidade <- c("Disposição final", "Transbordo", "Tratamento")
-cores_unidade <- c("#b5442e", "#d99a1c", "#2c6fa6")
-
 
 # Funções de apoio ------------------------------------------------------
 # Quadro vazio que marca o lugar de um gráfico ou tabela.
@@ -769,13 +755,180 @@ tela_energia <- tabPanel(
 
 
 # Tela 4: Mapa (objetivo específico 3) ----------------------------------
+# Unidades: sinisa.rds. Áreas de Santo André (SIGA): mapa_abc.rds, gerado por
+# Análise/Mapa_ABC.R.
+unidades  <- dados_sinisa$unidades_ABC
+origens   <- dados_sinisa$unidades_origem_ABC
+setores   <- readRDS("mapa_abc.rds")$setores
+centro_sa <- readRDS("mapa_abc.rds")$centro_sa
+ecopontos <- table(unidades$municipio[unidades$tipo == "Ecoponto"])
+origem_lara <- origens[origens$unidade == "Aterro Lara", ]
+
+# Desloca um pouco, só no desenho, as unidades que dividem o mesmo ponto
+desvio <- ave(seq_len(nrow(unidades)), unidades$lat, unidades$lon, FUN = seq_along) - 1
+unidades$lat_mapa <- unidades$lat - 0.004 * (desvio > 0)
+unidades$lon_mapa <- unidades$lon + c(0, -0.005, 0, 0.005)[desvio + 1]
+
+tipos_unidade <- data.frame(
+  tipo = c("Aterro sanitário", "Triagem de recicláveis", "Entulho e volumosos", "Ecoponto"),
+  cor  = c("#c0392b", "#2a78d6", "#e0a100", "#4a3aa7"),
+  raio = c(12, 8, 8, 5)
+)
+camada_fluxo   <- "Ligação com o aterro"
+camada_setores <- "Setores de coleta seletiva (Santo André)"
+
+# Indicadores que podem colorir os municípios: coluna, casas decimais e unidade
+indicadores_mapa <- list(
+  "Massa coletada"           = list("massa_rsu_t_ano", 0, " t/ano"),
+  "Massa por habitante"      = list("massa_kg_hab_dia", 2, " kg/hab/dia"),
+  "Coleta seletiva"          = list("seletiva_pct", 1, "% da população"),
+  "Resíduos recuperados"     = list("recuperacao_pct", 1, "% da massa"),
+  "Potencial da incineração" = list("incineracao_gwh", 0, " GWh/ano"),
+  "Potencial do metano"      = list("metano_gwh", 0, " GWh/ano")
+)
+valor_mapa <- function(municipio, coluna) {
+  if (coluna %in% names(energia)) valor_energia(municipio, coluna) else resumo(municipio, coluna)
+}
+
+# Aterro que recebe os resíduos de cada município e a massa enviada
+aterros_mapa <- unidades[unidades$tipo == "Aterro sanitário", ]
+envio <- origens[origens$id %in% aterros_mapa$id & origens$no_estudo, ]
+envio <- envio[match(abc$name_muni, envio$origem), ]
+centros <- suppressWarnings(st_coordinates(st_point_on_surface(st_geometry(abc))))
+
+# Posição dos nomes, fora de onde há unidades
+rotulos_abc <- data.frame(
+  municipio = municipios,
+  lon = c(-46.36, -46.55, -46.6, -46.41),
+  lat = c(-23.765, -23.845, -23.612, -23.628)
+)
+rotulos_abc <- rotulos_abc[match(abc$name_muni, rotulos_abc$municipio), ]
+
+balao_municipio <- function(m) {
+  linha <- function(nome, valor) paste0("<br>", nome, ": <b>", valor, "</b>")
+  e <- envio[match(m, envio$origem), ]
+  paste0(
+    "<b>", m, "</b>",
+    linha("População", numero(resumo(m, "populacao"))),
+    linha("Massa coletada", paste(numero(resumo(m, "massa_rsu_t_ano")), "t/ano")),
+    linha("Por habitante", paste(numero(resumo(m, "massa_kg_hab_dia"), 2), "kg/dia")),
+    linha("População com coleta", paste0(numero(resumo(m, "coleta_pct"), 1), "%")),
+    linha("Com coleta seletiva", paste0(numero(resumo(m, "seletiva_pct"), 1), "%")),
+    linha("Massa recuperada", paste0(numero(resumo(m, "recuperacao_pct"), 1), "%")),
+    linha("Destino final", e$unidade),
+    linha("Incineração", paste(numero(valor_energia(m, "incineracao_gwh")), "GWh/ano")),
+    linha("Metano", paste(numero(valor_energia(m, "metano_gwh")), "GWh/ano"))
+  )
+}
+
+balao_unidade <- function(u) {
+  campo <- function(nome, valor) ifelse(is.na(valor), "", paste0("<br>", nome, ": ", valor))
+  paste0("<b>", u$nome, "</b><br>", u$tipo, ", ", u$municipio,
+         campo("Endereço", u$endereco),
+         campo("Horário", u$horario),
+         campo("Recebe de", u$atende),
+         campo("Recebeu em 2024", ifelse(is.na(u$recebido_t_ano), NA,
+                                         paste(numero(u$recebido_t_ano), "t"))),
+         "<br><small>Posição: ", u$posicao, "</small>")
+}
+
+# Pinta os municípios pelo indicador escolhido e escreve o valor sobre cada um
+colorir_municipios <- function(mapa, indicador) {
+  if (is.null(indicador)) indicador <- names(indicadores_mapa)[1]
+  escolha <- indicadores_mapa[[indicador]]
+  valores <- valor_mapa(abc$name_muni, escolha[[1]])
+  pal <- colorNumeric(c("#d3e6d7", "#2f7d46"), domain = c(0, max(valores)))
+  rotulos <- lapply(paste0("<b>", abc$name_muni, "</b><br>",
+                           numero(valores, escolha[[2]]), escolha[[3]]), HTML)
+  mapa |>
+    addPolygons(data = abc, group = "municipios", fillColor = pal(valores),
+                fillOpacity = 0.65, color = "#1b3a1f", weight = 1.5,
+                options = pathOptions(pane = "municipios"),
+                popup = unname(sapply(abc$name_muni, balao_municipio)),
+                highlightOptions = highlightOptions(weight = 3)) |>
+    addLabelOnlyMarkers(lng = rotulos_abc$lon, lat = rotulos_abc$lat, group = "municipios",
+                        label = rotulos,
+                        labelOptions = labelOptions(noHide = TRUE, direction = "center",
+                                                    className = "rotulo-municipio"))
+}
+
+estilo_mapa <- tags$style(HTML("
+  #mapa_abc { background:#fff; border:1px solid #cddbd0; border-radius:10px; }
+  .leaflet-tooltip.rotulo-municipio { background:rgba(255,255,255,.88) !important;
+             border:0; border-radius:4px; box-shadow:none; padding:2px 6px;
+             text-align:center; line-height:1.25; font-size:.8rem; color:#10240f; }
+  .linha.origem { grid-template-columns:11.5rem 1fr 3.5rem; }
+  #mapa_abc .leaflet-control-layers label { font-size:.85rem; margin-bottom:0; }
+  #mapa_abc .bolinha { display:inline-block; width:11px; height:11px;
+             border-radius:50%; margin-right:4px; vertical-align:-1px; }
+"))
+
 tela_mapa <- tabPanel(
   title = "Mapa",
+  estilo_mapa,
   
-  h3("Unidades e indicadores no ABC Paulista"),
-  p("Clique em um município para ver seus indicadores. Use o controle no canto
-    do mapa para mostrar ou esconder cada tipo de unidade."),
-  leafletOutput("mapa_abc", height = 550)
+  div(
+    class = "tela-gestao",
+    h2("Para onde vão os resíduos do ABC Paulista?"),
+    p(class = "leitura",
+      paste0("São Bernardo do Campo, São Caetano do Sul e Mauá levam seus resíduos ao
+             aterro Lara, em Mauá. Santo André tem aterro próprio. Clique em um
+             município ou em uma unidade para ver os detalhes.")),
+    radioButtons("mapa_indicador", "Colorir os municípios por:",
+                 choices = names(indicadores_mapa), inline = TRUE),
+    leafletOutput("mapa_abc", height = 620),
+    p(class = "fonte",
+      paste0("As linhas ligam cada município ao aterro que usa, com espessura
+             proporcional à massa; não são o trajeto dos caminhões. Ecopontos: ",
+             ecopontos["Santo André"], " em Santo André (Estações de Coleta), ",
+             ecopontos["São Bernardo do Campo"], " em São Bernardo do Campo e ",
+             ecopontos["Mauá"], " em Mauá; São Caetano do Sul não tem. Os quatro
+             municípios não declararam unidade de transbordo.")),
+    
+    layout_columns(
+      col_widths = breakpoints(sm = 12, lg = 6),
+      div(
+        h3("De onde vem o que chega ao aterro Lara"),
+        p(class = "leitura",
+          paste0("O aterro recebeu ", numero(sum(origem_lara$massa_t_ano) / 1000),
+                 " mil toneladas em 2024. Municípios fora do estudo respondem por ",
+                 numero(sum(origem_lara$pct[!origem_lara$no_estudo]), 1), "% delas.")),
+        div(
+          class = "grafico", style = "height:auto;",
+          h4("Resíduos recebidos por município de origem"),
+          div(class = "unidade", "mil toneladas em 2024"),
+          div(class = "legenda",
+              span(tags$i(style = "background:#2f7d46"), "Município do estudo"),
+              span(tags$i(style = "background:#a9c9b0"), "Outros municípios")),
+          lapply(seq_len(nrow(origem_lara)), function(i) {
+            o <- origem_lara[i, ]
+            div(class = paste("linha origem", if (o$no_estudo) "ativa"),
+                title = paste0(o$origem, ": ", numero(o$massa_t_ano), " t (",
+                               numero(o$pct, 1), "%)"),
+                div(o$origem),
+                div(class = "trilho", div(class = "barra", style = sprintf(
+                  "width:%.2f%%", 100 * o$massa_t_ano / max(origem_lara$massa_t_ano)))),
+                div(class = "numero", numero(o$massa_t_ano / 1000, 1)))
+          })
+        )
+      ),
+      div(
+        h3("O que cada unidade recebe"),
+        p(class = "leitura",
+          paste0("As ", sum(unidades$tipo == "Triagem de recicláveis"), " centrais de
+                 triagem recebem, juntas, ",
+                 numero(sum(unidades$recebido_t_ano[
+                   unidades$tipo == "Triagem de recicláveis"]) / 1000, 1),
+                 " mil toneladas por ano, bem menos que os aterros.")),
+        div(class = "table-responsive", tableOutput("mapa_tabela"))
+      )
+    ),
+    p(class = "fonte",
+      "Fontes: SINISA 2024 (aterros, triagem e massas); levantamento das autoras
+      (ecopontos de São Bernardo e Mauá, aterro de Santo André); SIGA Santo André (Estações de Coleta,
+      setores de coleta seletiva e Centro de Tratamento de Resíduos); IBGE 2020 (limites). As massas incluem limpeza urbana, entulho e
+      volumosos.")
+  )
 )
 
 
@@ -957,43 +1110,78 @@ server <- function(input, output, session) {
   
   # Tela 4: Mapa
   output$mapa_abc <- renderLeaflet({
-    pal <- colorFactor("Set2", abc$name_muni)
+    mapa <- leaflet(abc, options = leafletOptions(scrollWheelZoom = FALSE, zoomSnap = 0.25)) |>
+      fitBounds(-46.66, -23.97, -46.27, -23.595) |>
+      addTiles(options = tileOptions(opacity = 0.55)) |>
+      addMapPane("municipios", 405) |>
+      addMapPane("setores", 410) |>
+      addMapPane("fluxos", 420) |>
+      addMapPane("unidades", 430)
     
-    # PREENCHER: troque os "–" pelos indicadores de cada município
-    balao <- paste0("<b>", abc$name_muni, "</b><br>",
-                    "Massa coletada: –<br>",
-                    "Coleta convencional: –<br>",
-                    "Coleta seletiva: –<br>",
-                    "Destino final: –")
+    # Setores de coleta seletiva: começam escondidos
+    mapa <- addPolygons(
+      mapa, data = setores, group = camada_setores, color = "#2c6fa6", weight = 1.5,
+      fillColor = "#2c6fa6", fillOpacity = 0.12, options = pathOptions(pane = "setores"),
+      label = ~paste0("Setor ", setor, ": ", dia),
+      popup = ~paste0("<b>Coleta seletiva, setor ", setor, "</b><br>", dia, ", ",
+                      tolower(horario), "<br>", bairros)
+    )
     
-    mapa <- leaflet(abc) |>
-      addTiles() |>
-      addPolygons(label = ~name_muni, popup = balao,
-                  fillColor = ~pal(name_muni), fillOpacity = 0.5,
-                  color = "#333333", weight = 1.5,
-                  highlightOptions = highlightOptions(weight = 3, fillOpacity = 0.8)) |>
-      addLegend("bottomright", pal = pal, values = ~name_muni, title = "Município") |>
-      addLegend("bottomleft", colors = cores_unidade, labels = tipos_unidade,
-                title = "Unidade", opacity = 1) |>
-      addLayersControl(overlayGroups = tipos_unidade,
-                       options = layersControlOptions(collapsed = FALSE))
+    # Área do complexo de Santo André, visível ao aproximar o mapa
+    mapa <- addPolygons(
+      mapa, data = centro_sa, color = "#c0392b", weight = 1.5, fillColor = "#c0392b",
+      fillOpacity = 0.25, options = pathOptions(pane = "setores"), label = ~nome
+    )
     
-    # Pontos: aparecem sozinhos quando a tabela "unidades" for preenchida
-    for (i in seq_along(tipos_unidade)) {
-      pontos <- unidades[unidades$tipo == tipos_unidade[i], ]
-      if (nrow(pontos) > 0) {
-        mapa <- addCircleMarkers(
-          mapa, data = pontos, lng = ~lon, lat = ~lat,
-          group = tipos_unidade[i], radius = 8, weight = 2,
-          color = "#ffffff", opacity = 1,
-          fillColor = cores_unidade[i], fillOpacity = 1,
-          label = ~nome,
-          popup = ~paste0("<b>", nome, "</b><br>", tipo, "<br>Atende: ", municipio)
-        )
-      }
+    # Linhas até o aterro, da mais larga para a mais fina
+    destino <- aterros_mapa[match(envio$id, aterros_mapa$id), ]
+    for (i in order(-envio$massa_t_ano)) {
+      mapa <- addPolylines(
+        mapa, lng = c(centros[i, 1], destino$lon[i]), lat = c(centros[i, 2], destino$lat[i]),
+        group = camada_fluxo, color = "#7a2c1d", opacity = 0.75,
+        weight = 2 + 10 * envio$massa_t_ano[i] / max(envio$massa_t_ano),
+        options = pathOptions(pane = "fluxos"),
+        label = paste0(envio$origem[i], " para o ", envio$unidade[i], ": ",
+                       numero(envio$massa_t_ano[i]), " t/ano")
+      )
     }
-    mapa
+    
+    # Pontos, um grupo por tipo; o nome do grupo traz a cor e serve de legenda
+    nomes_grupo <- sprintf("<span class='bolinha' style='background:%s'></span>%s (%d)",
+                           tipos_unidade$cor, tipos_unidade$tipo,
+                           sapply(tipos_unidade$tipo, function(x) sum(unidades$tipo == x)))
+    for (i in rev(seq_len(nrow(tipos_unidade)))) {
+      pontos <- unidades[unidades$tipo == tipos_unidade$tipo[i], ]
+      mapa <- addCircleMarkers(
+        mapa, data = pontos, lng = ~lon_mapa, lat = ~lat_mapa, group = nomes_grupo[i],
+        radius = tipos_unidade$raio[i], weight = 2, color = "#ffffff", opacity = 1,
+        fillColor = tipos_unidade$cor[i], fillOpacity = 1,
+        options = pathOptions(pane = "unidades"),
+        label = ~nome, popup = balao_unidade(pontos)
+      )
+    }
+    
+    # Em tela estreita, a lista de camadas abre com um toque, para não tapar o mapa
+    estreita <- isTRUE(isolate(session$clientData$output_mapa_abc_width) < 600)
+    mapa |>
+      addLayersControl(overlayGroups = c(nomes_grupo, camada_fluxo, camada_setores),
+                       options = layersControlOptions(collapsed = estreita)) |>
+      hideGroup(camada_setores) |>
+      colorir_municipios(isolate(input$mapa_indicador))
   })
+  
+  # Troca só a cor e o rótulo dos municípios, sem redesenhar o mapa
+  observeEvent(input$mapa_indicador, {
+    leafletProxy("mapa_abc") |>
+      clearGroup("municipios") |>
+      colorir_municipios(input$mapa_indicador)
+  }, ignoreInit = TRUE)
+  
+  output$mapa_tabela <- renderTable({
+    u <- unidades[!is.na(unidades$recebido_t_ano), ]
+    data.frame("Unidade" = u$nome, "Município" = u$municipio, "Tipo" = sub(" .*", "", u$tipo),
+               "Recebido (t/ano)" = numero(u$recebido_t_ano), check.names = FALSE)
+  }, align = "lllr", width = "100%")
 }
 
 

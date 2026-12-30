@@ -1,0 +1,17 @@
+﻿"id";"unidade";"origem";"no_estudo";"massa_t_ano";"pct"
+"3529401DISP001";"Aterro Lara";"São Bernardo do Campo";TRUE;348596,3;38,1460160954698
+"3529401DISP001";"Aterro Lara";"Diadema";FALSE;153421;16,7884740468647
+"3529401DISP001";"Aterro Lara";"Mauá";TRUE;145852,1;15,9602283620281
+"3529401DISP001";"Aterro Lara";"Praia Grande";FALSE;87312;9,55433249672374
+"3529401DISP001";"Aterro Lara";"São Caetano do Sul";TRUE;67854;7,42509250999511
+"3529401DISP001";"Aterro Lara";"Itanhaém";FALSE;49398,6;5,40556451888237
+"3529401DISP001";"Aterro Lara";"Ribeirão Pires";FALSE;42515,7;4,65238608817754
+"3529401DISP001";"Aterro Lara";"Rio Grande da Serra";FALSE;18897,5;2,06790588185859
+"3547809DISP002";"Aterro Municipal de Santo André";"Santo André";TRUE;258440;100
+"3547809PROC002";"Cooperativa Cidade Limpa";"Santo André";TRUE;2688;100
+"3547809PROC004";"Cooperativa Coopcicla";"Santo André";TRUE;3978;100
+"3548708PROC001";"Cooperluz";"São Bernardo do Campo";TRUE;6232,7;100
+"3548708PROC002";"Reluz";"São Bernardo do Campo";TRUE;3982,5;100
+"3548807PROC002";"Galpão Colheitar";"São Caetano do Sul";TRUE;2566,7;100
+"3529401PROC001";"Cooperativa de Catadores de Mauá";"Mauá";TRUE;1229,2;100
+"3547809PROC005";"Central de Trituração de Entulho";"São Bernardo do Campo";TRUE;20135,9;100

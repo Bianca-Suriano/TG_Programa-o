@@ -11,7 +11,7 @@
 # código oficial do SINISA, por exemplo GTR1028 (massa de RSU coletada).
 
 # 1. Pacotes e configuração ----------------------------------------------
-# install.packages(c("readxl", "dplyr", "tidyr"))
+# install.packages(c("readxl", "dplyr", "tidyr", "jsonlite", "sf"))
 library(readxl)
 library(dplyr)
 library(tidyr)
@@ -452,7 +452,148 @@ stopifnot(
 )
 
 
-# 9. Conferência ----------------------------------------------------------
+# 9. Unidades de manejo, para o mapa --------------------------------------
+# Aterros e centrais de triagem: SINISA. Ecopontos: arquivos da pasta mapa/,
+# porque o SINISA não os localiza. Nenhum dos quatro municípios declarou unidade
+# de transbordo.
+arquivo_infra <- "SINISA_RESIDUOS_Informacoes_Formulario_Infraestrutura_"
+disposicao <- ler_sinisa(paste0(arquivo_infra, "Destinacao_Final_2024.xlsx"),
+                         "Infra_Disposição_Final_caracter")
+tratamento <- ler_sinisa(paste0(arquivo_infra,
+                                "Unidades_de_Processamento_e_Tratamento_2024.xlsx"),
+                         "Infra_Proces_Trat_caracteristic")
+transbordo <- ler_sinisa(paste0(arquivo_infra, "Unidades_de_Transbordo_2024.xlsx"),
+                         "Infra_Transbordo_caracteristica")
+stopifnot(all(is.na(transbordo$GTR3000[transbordo$Cod_IBGE %in% names(municipios_abc)])))
+
+grau <- function(x) as.numeric(gsub("[^0-9.-]", "", x))  # "Lat -23.71" vira -23.71
+
+unidades <- bind_rows(
+  disposicao |>
+    transmute(ibge = Cod_IBGE, id = GTR3200, tipo_sinisa = GTR3201,
+              nome_sinisa = GTR3202, lat = grau(GTR3203), lon = grau(GTR3204)),
+  tratamento |>
+    transmute(ibge = Cod_IBGE, id = GTR3100, tipo_sinisa = GTR3101,
+              nome_sinisa = GTR3102, lat = grau(GTR3103), lon = grau(GTR3104))
+) |>
+  filter(ibge %in% names(municipios_abc), !is.na(id)) |>
+  mutate(posicao = "Declarada no SINISA")
+
+# Santo André declarou o mesmo ponto, no centro da cidade, para o aterro, as duas
+# cooperativas e a central de entulho. Segundo mapa/aterros_abc.xlsx, todos ficam
+# no complexo do aterro municipal: usa-se a coordenada do aterro dessa planilha.
+sa <- unidades$ibge == "3547809"
+stopifnot(sum(sa) == 4, n_distinct(unidades$lat[sa], unidades$lon[sa]) == 1)
+aterros <- suppressMessages(read_excel("mapa/aterros_abc.xlsx", sheet = "Coordenadas",
+                                       col_names = FALSE, col_types = "text"))
+linha_sa <- which(aterros[[1]] == "SA")
+stopifnot(length(linha_sa) == 1)
+unidades$lat[sa] <- as.numeric(aterros[[4]][linha_sa])
+unidades$lon[sa] <- as.numeric(aterros[[5]][linha_sa])
+unidades$posicao[sa] <- ifelse(unidades$tipo_sinisa[sa] == "Aterro sanitário",
+                               "Google Places, planilha das autoras",
+                               "Aproximada: dentro do Centro de Tratamento de Resíduos, desenhada ao lado")
+
+# Nomes curtos, na ordem em que aparecem nas tabelas
+nomes_unidades <- c(
+  "3529401DISP001" = "Aterro Lara",
+  "3547809DISP002" = "Aterro Municipal de Santo André",
+  "3547809PROC002" = "Cooperativa Cidade Limpa",
+  "3547809PROC004" = "Cooperativa Coopcicla",
+  "3548708PROC001" = "Cooperluz",
+  "3548708PROC002" = "Reluz",
+  "3548807PROC002" = "Galpão Colheitar",
+  "3529401PROC001" = "Cooperativa de Catadores de Mauá",
+  "3547809PROC005" = "Central de Trituração de Entulho"
+)
+stopifnot(setequal(unidades$id, names(nomes_unidades)))  # avisa se a fonte mudar
+
+# De onde vem o que cada unidade recebe: soma das rotas de coleta de todos os
+# municípios que a declararam como destino
+unidades_origem <- rotas |>
+  mutate(id = substr(GTR1013, 1, 14)) |>
+  filter(id %in% unidades$id) |>
+  group_by(id, origem = Nom_Mun) |>
+  summarise(massa_t_ano = soma(as.numeric(GTR1008)), .groups = "drop") |>
+  mutate(unidade = unname(nomes_unidades[id]),
+         no_estudo = origem %in% municipios_abc) |>
+  group_by(id) |>
+  mutate(pct = 100 * massa_t_ano / sum(massa_t_ano)) |>
+  ungroup() |>
+  arrange(match(id, names(nomes_unidades)), desc(massa_t_ano)) |>
+  select(id, unidade, origem, no_estudo, massa_t_ano, pct)
+
+# O total do aterro Lara tem de bater com o declarado pelo próprio aterro
+stopifnot(abs(sum(unidades_origem$massa_t_ano[unidades_origem$unidade == "Aterro Lara"]) -
+                as.numeric(disposicao$GTR3223[which(disposicao$GTR3200 == "3529401DISP001")])) < 1)
+
+unidades <- unidades |>
+  left_join(unidades_origem |>
+              group_by(id) |>
+              summarise(recebido_t_ano = sum(massa_t_ano),
+                        atende = paste(origem, collapse = ", ")),
+            by = "id") |>
+  transmute(id, nome = unname(nomes_unidades[id]),
+            tipo = case_when(tipo_sinisa == "Aterro sanitário" ~ "Aterro sanitário",
+                             grepl("^Unidade de triagem", tipo_sinisa) ~ "Triagem de recicláveis",
+                             TRUE ~ "Entulho e volumosos"),
+            municipio = unname(municipios_abc[ibge]), endereco = NA_character_,
+            lat, lon, posicao, recebido_t_ano, atende) |>
+  arrange(match(id, names(nomes_unidades)))
+
+ler_ecopontos <- function(arquivo, municipio) {
+  dados <- read.csv(arquivo, fileEncoding = "UTF-8")
+  # São Bernardo informa a precisão do ponto; Mauá, a prefeitura
+  aproximada <- if ("precisao" %in% names(dados)) grepl("^Rua", dados$precisao) else FALSE
+  data.frame(id = paste0(municipio, " ", dados$id),
+             nome = ifelse(grepl("^Ecoponto", dados$nome), dados$nome,
+                           paste("Ecoponto", dados$nome)),
+             tipo = "Ecoponto", municipio = municipio,
+             endereco = paste0(dados$endereco, ", ", dados$bairro),
+             lat = dados$latitude, lon = dados$longitude,
+             posicao = ifelse(aproximada, "Aproximada: rua do endereço",
+                              "Planilha das autoras"))
+}
+# Estações de Coleta de Santo André, que funcionam como ecopontos (SIGA). O arquivo
+# do SIGA traz o JSON dentro de um texto e com os acentos trocados.
+ler_siga <- function(padrao) {
+  arquivo <- list.files("mapa", padrao, recursive = TRUE, full.names = TRUE)
+  stopifnot(length(arquivo) == 1)
+  texto <- jsonlite::fromJSON(paste(readLines(arquivo, encoding = "UTF-8", warn = FALSE),
+                                    collapse = ""))
+  texto <- iconv(texto, "UTF-8", "latin1")
+  Encoding(texto) <- "UTF-8"
+  jsonlite::fromJSON(texto, simplifyVector = FALSE)$features
+}
+estacoes <- lapply(ler_siga("ESTACOES_COLETA.*json$"), function(e) {
+  xy <- unlist(e$geometry$coordinates)
+  data.frame(num = e$properties$ID, nome = e$properties$NOME,
+             horario = e$properties$HORARIO,
+             endereco = paste0(e$properties$ENDERECO, ", ", e$properties$BAIRRO),
+             x = xy[1], y = xy[2])
+}) |>
+  bind_rows() |>
+  arrange(num)
+# De SIRGAS 2000 / UTM 23S, em metros, para longitude e latitude
+lonlat <- sf::sf_project("EPSG:31983", "EPSG:4326", as.matrix(estacoes[c("x", "y")]))
+estacoes <- estacoes |>
+  transmute(id = paste("Santo André", num), nome = paste("Estação de Coleta", nome),
+            tipo = "Ecoponto", municipio = "Santo André", endereco,
+            horario = gsub("\\*", "", sub("Domingo a Domingo", "Todos os dias", horario)),
+            lat = lonlat[, 2], lon = lonlat[, 1],
+            posicao = "SIGA, Prefeitura de Santo André")
+
+unidades <- bind_rows(
+  unidades,
+  estacoes,
+  ler_ecopontos("mapa/ecopontos_sbc (1).csv", "São Bernardo do Campo"),
+  ler_ecopontos("mapa/ecopontos_maua.csv", "Mauá")
+)
+stopifnot(!anyNA(unidades[c("nome", "tipo", "lat", "lon")]),
+          sum(unidades$tipo == "Ecoponto") == 47)
+
+
+# 10. Conferência ----------------------------------------------------------
 # Compara nossos cálculos com os indicadores publicados pelo próprio SINISA.
 conferencia <- oficial |>
   filter(Cod_IBGE %in% names(municipios_abc)) |>
@@ -482,7 +623,7 @@ if (!all(conferencia$confere %in% TRUE)) {
 }
 
 
-# 10. Resultados ----------------------------------------------------------
+# 11. Resultados ----------------------------------------------------------
 # CSV com ponto e vírgula e vírgula decimal, que abre direto no Excel em português
 salvar <- function(tabela, nome) {
   arquivo <- file(file.path(pasta_saida, paste0(nome, ".csv")), "w",
@@ -504,7 +645,9 @@ resultados <- list(indicadores = indicadores, destino = destino,
                    indicadores_uf = indicadores_uf,
                    energia_ABC = energia, energia_fracoes_ABC = fracoes,
                    energia_cenarios_metano_ABC = cenarios_metano,
-                   energia_parametros_ABC = parametros)
+                   energia_parametros_ABC = parametros,
+                   unidades_ABC = unidades,
+                   unidades_origem_ABC = unidades_origem)
 for (nome in names(resultados)) salvar(resultados[[nome]], nome)
 
 # Todos os números que o app mostra saem deste arquivo, lido com readRDS().
@@ -539,6 +682,8 @@ mostrar("COMPOSIÇÃO GRAVIMÉTRICA (%)",
 mostrar("POTENCIAL ENERGÉTICO TEÓRICO", energia)
 mostrar("PESO DE CADA FRAÇÃO (%)", fracoes)
 mostrar("METANO CONFORME A EDIÇÃO DO IPCC (GWh/ano)", cenarios_metano)
+mostrar("UNIDADES DE MANEJO", select(unidades, -id, -atende, -endereco, -horario))
+mostrar("ORIGEM DO QUE CADA UNIDADE RECEBE", unidades_origem)
 mostrar("CONFERÊNCIA COM O SINISA", conferencia)
 mostrar("MUNICÍPIOS COM MASSA SUSPEITA (não corrigidos)", suspeitos)
 cat("\nTabelas salvas em ", pasta_saida, "\n", sep = "")

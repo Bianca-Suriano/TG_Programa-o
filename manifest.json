@@ -2109,7 +2109,7 @@
       "checksum": "429ddc27dc96098d03fff7a149a5996c"
     },
     "app.R": {
-      "checksum": "d29056ad4193d92eee8639f24f412f8e"
+      "checksum": "3fc1fce24ce113a11a81a1abd7dfcb9e"
     },
     "brasil.rds": {
       "checksum": "b128f1cfc87553ad6815e27203491edd"
@@ -2120,8 +2120,11 @@
     "imagens/Ufabc_logo.png": {
       "checksum": "eb47c2ed442a77eef95cd8cba7a6f2d5"
     },
+    "mapa_abc.rds": {
+      "checksum": "9d703c747c8ddf82cc5f4f9f1fb2cc9e"
+    },
     "sinisa.rds": {
-      "checksum": "8e4d86f1e6f39f7477804e5a27e11a98"
+      "checksum": "b18b9cf80bcf958dfa47afa0300ae272"
     }
   },
   "users": null
